@@ -5,8 +5,8 @@
 #   Termux:  proot-distro login ubuntu
 #   Ubuntu:  bash scripts/install-phone-brain.sh   (after cloning the repo, or paste this file)
 #
-# Or straight from the branch, before the repo exists:
-#   curl -fsSL https://raw.githubusercontent.com/sanjanameena0710-arch/freefall-android-phone-/arena/0a2967f5-freefall-android-phone/scripts/install-phone-brain.sh -o setup.sh && bash setup.sh
+# Or straight from main, before the repo exists:
+#   curl -fsSL https://raw.githubusercontent.com/sanjanameena0710-arch/freefall-android-phone-/main/scripts/install-phone-brain.sh -o setup.sh && bash setup.sh
 #
 # Android's own libraries (bionic) miss manylinux wheels, so pip would try to
 # compile Rust crates (pydantic-core, cryptography) and often fail. Inside
@@ -14,7 +14,7 @@
 set -euo pipefail
 
 REPO="https://github.com/sanjanameena0710-arch/freefall-android-phone-.git"
-BRANCH="arena/0a2967f5-freefall-android-phone"
+BRANCH="main"
 DIR="${FREEFALL_DIR:-$HOME/freefall-android-phone-}"
 
 echo "==> [1/4] packages"
