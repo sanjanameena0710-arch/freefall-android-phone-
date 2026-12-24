@@ -5,12 +5,16 @@
 #   Termux:  proot-distro login ubuntu
 #   Ubuntu:  bash scripts/install-phone-brain.sh   (after cloning the repo, or paste this file)
 #
+# Or straight from the branch, before the repo exists:
+#   curl -fsSL https://raw.githubusercontent.com/sanjanameena0710-arch/freefall-android-phone-/arena/0a2967f5-freefall-android-phone/scripts/install-phone-brain.sh -o setup.sh && bash setup.sh
+#
 # Android's own libraries (bionic) miss manylinux wheels, so pip would try to
 # compile Rust crates (pydantic-core, cryptography) and often fail. Inside
 # proot's Ubuntu everything is normal glibc Linux: wheels install as usual.
 set -euo pipefail
 
 REPO="https://github.com/sanjanameena0710-arch/freefall-android-phone-.git"
+BRANCH="arena/0a2967f5-freefall-android-phone"
 DIR="${FREEFALL_DIR:-$HOME/freefall-android-phone-}"
 
 echo "==> [1/4] packages"
@@ -33,7 +37,7 @@ echo "==> [3/4] repo"
 if [ -d "$DIR/.git" ]; then
     echo "repo pehle se maujood hai — clone skip"
 else
-    git clone --depth 1 "$REPO" "$DIR"
+    git clone --depth 1 --branch "$BRANCH" "$REPO" "$DIR"
 fi
 cd "$DIR"
 
