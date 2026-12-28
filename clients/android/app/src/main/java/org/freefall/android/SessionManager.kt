@@ -42,7 +42,7 @@ object SessionManager {
     private var executor: CommandExecutor? = null
     private var overlay: DrawOverlay? = null
     private val main = Handler(Looper.getMainLooper())
-    private val execThread = java.util.concurrent.SingleThreadExecutor { r ->
+    private val execThread = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "freefall-exec").apply { isDaemon = true }
     }
 
