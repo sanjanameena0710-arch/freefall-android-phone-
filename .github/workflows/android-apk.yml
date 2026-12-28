@@ -1,0 +1,66 @@
+# Build the Android client APK on every push to main (and on demand), so the
+# app can be downloaded without a PC: open the APK, type the brain URL
+# (ws://<phone-LAN-IP>:8765/v1/session), Connect - everything else runs in-app.
+# Debug APK for daily use; release APK only on a tagged release.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["clients/android/**", ".github/workflows/android-apk.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2g"
+
+jobs:
+  build-debug:
+    name: debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@6a0805fcefea3d4657a47ac4c165951e33482018  # v4.2.2
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build debug APK
+        working-directory: clients/android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: freefall-android-debug.apk
+          path: clients/android/app/build/outputs/apk/debug/app-debug.apk
+
+  build-release:
+    name: release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    if: github.event_name == 'release'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@6a0805fcefea3d4657a47ac4c165951e33482018  # v4.2.2
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build release APK
+        working-directory: clients/android
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Attach APK to the release
+        uses: softprops/action-gh-release@08c4833a4b924f4500b1d5c16f7d5b4c5c5b7b1d  # v2.5.0
+        with:
+          files: clients/android/app/build/outputs/apk/release/app-release-unsigned.apk
