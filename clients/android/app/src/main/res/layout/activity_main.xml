@@ -6,9 +6,39 @@
     android:padding="16dp">
 
     <LinearLayout
+        android:id="@+id/geminiRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/geminiKey"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/gemini_key_hint"
+            android:inputType="textPassword"
+            android:importantForAutofill="no" />
+
+        <Spinner
+            android:id="@+id/modelSpinner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/geminiHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/gemini_hint"
+        android:textSize="12sp" />
+
+    <LinearLayout
+        android:id="@+id/brainRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:visibility="gone">
 
         <EditText
             android:id="@+id/brainUrl"
@@ -71,6 +101,12 @@
         android:layout_height="wrap_content"
         android:text="@string/drive_consent"
         android:visibility="gone" />
+
+    <CheckBox
+        android:id="@+id/advancedBrain"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/advanced_brain" />
 
     <LinearLayout
         android:layout_width="match_parent"

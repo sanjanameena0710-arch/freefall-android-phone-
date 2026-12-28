@@ -57,10 +57,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Build release APK
+      # The release build is unsigned (no keystore in CI) and Android refuses
+      # to install it; ship the debug-signed build as the release asset so the
+      # .apk downloads and installs directly, no unzip step.
+      - name: Build APK (debug-signed so it installs)
         working-directory: clients/android
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          ./gradlew --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk freefall-android.apk
       - name: Attach APK to the release
         uses: softprops/action-gh-release@08c4833a4b924f4500b1d5c16f7d5b4c5c5b7b1d  # v2.5.0
         with:
-          files: clients/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          files: clients/android/freefall-android.apk

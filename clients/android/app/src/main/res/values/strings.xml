@@ -19,4 +19,8 @@
     <string name="stop_escape">Stop (Back)</string>
     <string name="drive_consent">I allow Freefall to control this phone in Drive mode</string>
     <string name="status_idle">Not connected.</string>
+    <string name="gemini_key_hint">Gemini API key (free wali)</string>
+    <string name="gemini_hint">Free key: aistudio.google.com/apikey — key sirf is phone mein save hoti hai, kahin nahi jaati. Phir Start dabao, screen capture ON karo, task likho ya Hold to talk dabao.</string>
+    <string name="start_gemini">Start</string>
+    <string name="advanced_brain">Brain server use karna hai (advanced) — purana URL mode</string>
 </resources>
