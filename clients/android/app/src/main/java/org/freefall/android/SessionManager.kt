@@ -209,11 +209,13 @@ object SessionManager {
 
     /** One JPEG + its media.frame.meta with the same seq. */
     fun onFrame(jpeg: ByteArray, width: Int, height: Int, captured: Double) {
-        if (session == null) return
-        mediaSeq += 1
+        // Frame size also matters without a WS session: the local Gemini
+        // brain converts its 0..1000 coordinates through this geometry.
         lastFrameW = width
         lastFrameH = height
         geometry.updateFrame(width, height)
+        if (session == null) return
+        mediaSeq += 1
         val frame = Protocol.mediaFrame(Protocol.KIND_JPEG, clock.seconds(), mediaSeq, jpeg)
         connection?.sendBinary(frame)
         val meta = JSONObject()

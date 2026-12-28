@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- phone outline -->
+    <path
+        android:pathData="M39,30 h30 a5,5 0 0 1 5,5 v38 a5,5 0 0 1 -5,5 h-30 a5,5 0 0 1 -5,-5 v-38 a5,5 0 0 1 5,-5 z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:fillColor="#00000000" />
+    <!-- home dot -->
+    <path
+        android:pathData="M54,70 m-2.6,0 a2.6,2.6 0 1 1 5.2,0 a2.6,2.6 0 1 1 -5.2,0"
+        android:fillColor="#FFFFFF" />
+    <!-- falling orange dot: freefall -->
+    <path
+        android:pathData="M40,12 m-6,0 a6,6 0 1 1 12,0 a6,6 0 1 1 -12,0"
+        android:fillColor="#FF8A00" />
+    <!-- fall trail -->
+    <path
+        android:pathData="M40,20 v5 M34,22 l2,4 M46,22 l-2,4"
+        android:strokeColor="#FF8A00"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+</vector>

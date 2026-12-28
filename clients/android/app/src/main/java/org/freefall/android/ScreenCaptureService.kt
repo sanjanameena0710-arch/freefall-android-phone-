@@ -47,6 +47,11 @@ class ScreenCaptureService : Service() {
 
     /** Last encoded frame's pixels, for on-demand re-sends on an idle screen. */
     private var lastBitmap: Bitmap? = null
+
+    /** Last encoded JPEG bytes: the local Gemini brain reads these. */
+    @Volatile
+    var lastJpeg: ByteArray? = null
+        private set
     private var lastSendMs = 0L
 
     private val heartbeat = object : Runnable {
@@ -199,7 +204,9 @@ class ScreenCaptureService : Service() {
         // One clock: header ts and captured are the same reading, so the
         // brain's `captured <= client_ts` check holds by construction.
         val captured = SessionManager.clock.seconds()
-        SessionManager.onFrame(out.toByteArray(), outW, outH, captured)
+        val bytes = out.toByteArray()
+        lastJpeg = bytes
+        SessionManager.onFrame(bytes, outW, outH, captured)
     }
 
     /**

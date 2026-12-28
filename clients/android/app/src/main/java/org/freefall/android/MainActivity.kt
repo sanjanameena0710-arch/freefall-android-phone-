@@ -2,6 +2,7 @@ package org.freefall.android
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
@@ -53,6 +54,18 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
     private lateinit var speechLocale: Spinner
     private lateinit var statusLog: TextView
     private lateinit var statusScroll: ScrollView
+    private lateinit var geminiKey: EditText
+    private lateinit var modelSpinner: Spinner
+    private lateinit var geminiRow: View
+    private lateinit var brainRow: View
+    private lateinit var geminiHint: TextView
+    private lateinit var advancedBrain: CheckBox
+
+    private val geminiModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+
+    private var gemini: GeminiBrain? = null
+
+    private val prefs by lazy { getSharedPreferences("freefall", Context.MODE_PRIVATE) }
 
     private val modes = listOf("dry-run", "drive", "guide")
     private val modeLabels = listOf("Dry run (nothing posted)", "Drive (controls the phone)", "Guide (points and draws)")
@@ -97,15 +110,28 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
         speechLocale = findViewById(R.id.speechLocale)
         statusLog = findViewById(R.id.statusLog)
         statusScroll = findViewById(R.id.statusScroll)
+        geminiKey = findViewById(R.id.geminiKey)
+        modelSpinner = findViewById(R.id.modelSpinner)
+        geminiRow = findViewById(R.id.geminiRow)
+        brainRow = findViewById(R.id.brainRow)
+        geminiHint = findViewById(R.id.geminiHint)
+        advancedBrain = findViewById(R.id.advancedBrain)
 
-        modeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, modeLabels)
+        modeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, modeLabels)
+            .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
         speechLocale.adapter = ArrayAdapter(
             this,
-            android.R.layout.simple_spinner_dropdown_item,
+            android.R.layout.simple_spinner_item,
             listOf("Hindi (hi-IN)", "English (en-US)", "Auto (hi-IN)"),
-        )
-        // A phone's own clock: the brain must be reachable on the LAN.
-        brainUrl.setText("ws://10.0.2.2:8765/v1/session")
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        modelSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, geminiModels)
+            .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        // Same-phone brain (Termux/proot) is the realistic advanced setup;
+        // 10.0.2.2 only works inside an emulator.
+        brainUrl.setText("ws://127.0.0.1:8765/v1/session")
+        geminiKey.setText(prefs.getString("gemini_key", "") ?: "")
+        advancedBrain.setOnCheckedChangeListener { _, _ -> applyAdvancedVisibility() }
+        applyAdvancedVisibility()
 
         SessionManager.listener = this
         FreefallAccessibilityService.instance?.listener = this
@@ -114,18 +140,49 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
         val dm = resources.displayMetrics
         geometry.updateScreen(dm.widthPixels, dm.heightPixels, dm.density)
         // One overlay shared by the executor (draw lines) and the session
-        // (detach on disconnect).
-        val overlay = DrawOverlay(this, geometry)
-        val executor = CommandExecutor(
-            this,
-            geometry,
-            overlay,
-            a11y = { FreefallAccessibilityService.instance },
-            ime = { FreefallIme.instance },
-        )
-        SessionManager.attachExecutor(executor, overlay)
+        // (detach on disconnect). Guarded: a setup failure must log, never
+        // crash-exit on open.
+        try {
+            val overlay = DrawOverlay(this, geometry)
+            val executor = CommandExecutor(
+                this,
+                geometry,
+                overlay,
+                a11y = { FreefallAccessibilityService.instance },
+                ime = { FreefallIme.instance },
+            )
+            SessionManager.attachExecutor(executor, overlay)
+            gemini = GeminiBrain(
+                executor,
+                geometry,
+                frameJpeg = { ScreenCaptureService.instance?.lastJpeg },
+                log = { line -> log(line) },
+            )
+        } catch (e: Exception) {
+            log("setup kharab hua: ${e.message ?: e.javaClass.simpleName}")
+        }
 
         connectButton.setOnClickListener {
+            if (!advancedBrain.isChecked) {
+                // Local mode: the Gemini brain lives on this phone. Start
+                // just saves the key and asks for the one-time permissions.
+                requestPermissions()
+                val key = geminiKey.text.toString().trim()
+                prefs.edit().putString("gemini_key", key).apply()
+                if (key.isEmpty()) {
+                    toast("Gemini API key daalo pehle (free)")
+                    log("Upar Gemini API key wale box mein key daalo: aistudio.google.com/apikey se free key banti hai. Key sirf is phone mein save hoti hai.")
+                } else {
+                    if (ScreenCaptureService.instance == null) {
+                        log("Ab Start screen capture dabao aur permission OK karo - Gemini ko screen dikhegi")
+                    }
+                    if (FreefallAccessibilityService.instance == null) {
+                        log("Accessibility bhi ON karo (Accessibility settings button) - bina uske taps nahi chalenge")
+                    }
+                    toast("Gemini taiyaar - task likho ya Hold to talk dabao")
+                }
+                return@setOnClickListener
+            }
             if (SessionManager.isConnected) {
                 SessionManager.disconnect()
             } else {
@@ -145,7 +202,8 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
         modeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 SessionManager.mode = modes[position]
-                driveConsent.visibility = if (modes[position] == "drive") View.VISIBLE else View.GONE
+                driveConsent.visibility =
+                    if (advancedBrain.isChecked && modes[position] == "drive") View.VISIBLE else View.GONE
             }
 
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
@@ -181,16 +239,26 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
             true
         }
 
-        stopButton.setOnClickListener { SessionManager.sendNackEscape() }
+        stopButton.setOnClickListener {
+            gemini?.stop()
+            if (SessionManager.isConnected) SessionManager.sendNackEscape()
+        }
 
         sendButton.setOnClickListener {
             val text = taskInput.text.toString().trim()
             if (text.isEmpty()) return@setOnClickListener
-            SessionManager.sendText(text, spoken = false)
             taskInput.text.clear()
+            if (SessionManager.isConnected) {
+                SessionManager.sendText(text, spoken = false)
+            } else if (!advancedBrain.isChecked) {
+                runGemini(text)
+            } else {
+                toast("Connect to the brain first")
+            }
         }
 
         refreshStatusDots()
+        log("Gemini mode ready: upar API key daalo (free), Start dabao, Start screen capture dabakar permission do, Accessibility ON karo - phir task likho ya Hold to talk dabao. Sab is phone se hoga, koi server/URL nahi chahiye.")
     }
 
     override fun onResume() {
@@ -201,6 +269,7 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
 
     override fun onPause() {
         FreefallAccessibilityService.instance?.let { if (it.listener === this) it.listener = null }
+        prefs.edit().putString("gemini_key", geminiKey.text.toString().trim()).apply()
         super.onPause()
     }
 
@@ -231,7 +300,51 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
 
     // ---- push to talk --------------------------------------------------------
 
+    /** Local-Gemini UI vs the advanced brain-server UI. */
+    private fun applyAdvancedVisibility() {
+        val adv = advancedBrain.isChecked
+        brainRow.visibility = if (adv) View.VISIBLE else View.GONE
+        geminiRow.visibility = if (adv) View.GONE else View.VISIBLE
+        geminiHint.visibility = if (adv) View.GONE else View.VISIBLE
+        driveConsent.visibility =
+            if (adv && modes[modeSpinner.selectedItemPosition.coerceIn(0, modes.lastIndex)] == "drive") View.VISIBLE else View.GONE
+        connectButton.text =
+            if (adv) getString(R.string.connect) else getString(R.string.start_gemini)
+    }
+
+    /** Run one task on the on-phone Gemini brain. */
+    private fun runGemini(task: String) {
+        val key = geminiKey.text.toString().trim()
+        if (key.isEmpty()) {
+            toast("Gemini API key daalo pehle")
+            log("Upar key wala box khaali hai - aistudio.google.com/apikey se free key lao aur paste karo")
+            return
+        }
+        prefs.edit().putString("gemini_key", key).apply()
+        if (ScreenCaptureService.instance == null) {
+            toast("Pehle Start screen capture dabao")
+            log("Screen capture ON karo (upar wala button, permission OK) - Gemini bina screen ke kaam nahi karega")
+            return
+        }
+        if (FreefallAccessibilityService.instance == null) {
+            log("Warning: Accessibility service OFF hai - taps nahi chalenge. Accessibility settings button se ON karo")
+        }
+        val brain = gemini
+        if (brain == null) {
+            toast("Setup adhoora hai")
+            return
+        }
+        val model = geminiModels[modelSpinner.selectedItemPosition.coerceIn(0, geminiModels.lastIndex)]
+        log("Task ($model): $task")
+        brain.runAsync(key, model, task)
+    }
+
     private fun startTalking() {
+        if (!advancedBrain.isChecked) {
+            // Local Gemini mode: on-device Hindi speech becomes the task.
+            recognizeOnce { text -> if (text.isNotEmpty()) runGemini(text) }
+            return
+        }
         if (!SessionManager.isConnected) {
             toast("Connect to the brain first")
             return
@@ -261,7 +374,12 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
     override fun onSpeechFallback() {
         // The brain's STT could not transcribe: recognize on the phone and
         // send the text as spoken (input.text.append with spoken: true).
-        toast("On-device recognition…")
+        recognizeOnce { text -> SessionManager.sendText(text, spoken = true) }
+    }
+
+    /** One-shot on-device recognition (Hindi by default) into [onText]. */
+    private fun recognizeOnce(onText: (String) -> Unit) {
+        toast("Boliye…")
         val locale = when (speechLocale.selectedItemPosition) {
             1 -> Locale.US
             else -> Locale("hi", "IN")
@@ -276,7 +394,8 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim()
-                    if (!text.isNullOrEmpty()) SessionManager.sendText(text, spoken = true)
+                    if (!text.isNullOrEmpty()) onText(text)
+                    else log("kuch sunai nahi diya - dobara try karo")
                 }
 
                 override fun onError(error: Int) {
@@ -400,10 +519,17 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
 
     // ---- helpers -------------------------------------------------------------
 
+    // log()/toast() are also called from socket/capture threads: never touch
+    // views off the main thread (CalledFromWrongThreadException = the app
+    // exits straight back to the home screen).
     private fun log(line: String) {
-        statusLog.append("\n$line")
-        statusScroll.post { statusScroll.fullScroll(View.FOCUS_DOWN) }
+        statusLog.post {
+            statusLog.append("\n$line")
+            statusScroll.fullScroll(View.FOCUS_DOWN)
+        }
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String) {
+        runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+    }
 }
