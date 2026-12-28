@@ -38,15 +38,19 @@ not advertised; `open "Name"` is refused with `bad_command` (tap the app);
 
 ## Build
 
-No Gradle wrapper jar is committed; use Android Studio (Koala or newer) or a
-local Gradle ≥ 8.9:
+No local Gradle needed: the wrapper is committed.
 
 ```sh
 cd clients/android
-gradle wrapper            # once, writes gradle/wrapper/gradle-wrapper.jar
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+**No computer at all:** `.github/workflows/android-apk.yml` builds the debug APK
+on every push to `main`. Download it from the "Android APK" workflow run's
+artifact (`freefall-android-debug.apk`) or a tagged release, then on the phone
+tap the APK to install (allow "install from unknown sources" for the browser
+or Files app).
 
 Android Studio: Open this folder, let it sync, press Run. The app targets SDK
 35, min SDK 26.
