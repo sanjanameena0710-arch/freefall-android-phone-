@@ -60,7 +60,7 @@ class FreefallAccessibilityService : AccessibilityService() {
                     listener?.onFrontmostApp(frontmostPackage, frontmostLabel)
                 }
             }
-            AccessibilityEvent.TYPE_FOCUS_CHANGED -> {
+            AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED -> {
                 val node = event.source
                 focusRole = node?.let { roleOf(it) }
                 focusTitle = node?.let { titleOf(it) }

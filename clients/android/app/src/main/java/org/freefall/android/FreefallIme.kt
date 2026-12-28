@@ -55,7 +55,7 @@ class FreefallIme : InputMethodService() {
     }
 
     fun finishComposing() {
-        currentInputConnection?.finishComposing()
+        currentInputConnection?.finishComposingText()
     }
 
     companion object {

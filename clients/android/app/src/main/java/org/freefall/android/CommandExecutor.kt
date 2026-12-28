@@ -364,7 +364,7 @@ class CommandExecutor(
     private fun metaState(keys: Collection<String>): Int {
         var m = 0
         for (k in keys) {
-            m |= when (k) {
+            m = m or when (k) {
                 "control", "ctrl" -> KeyEvent.META_CTRL_ON
                 "shift" -> KeyEvent.META_SHIFT_ON
                 "option", "alt" -> KeyEvent.META_ALT_ON
