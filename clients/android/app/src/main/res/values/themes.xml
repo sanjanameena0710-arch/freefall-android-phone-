@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- AppCompatActivity needs an AppCompat-descendant theme; the layout
-         uses only framework widgets, so Material3 is unnecessary here. -->
-    <style name="Theme.Freefall" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <!-- Plain framework theme on purpose: the layout uses only framework
+         widgets. No AppCompat/Material library theme at startup, so theme
+         inflation cannot fail on device. -->
+    <style name="Theme.Freefall" parent="android:Theme.Material.NoActionBar" />
 </resources>

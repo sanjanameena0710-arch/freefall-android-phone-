@@ -63,12 +63,12 @@ class FreefallIme : InputMethodService() {
         var instance: FreefallIme? = null
 
         /** Is the Freefall keyboard enabled (any input method may be current)? */
-        fun isOurImeEnabled(context: Context): Boolean {
+        fun isOurImeEnabled(context: Context): Boolean = runCatching {
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_INPUT_METHODS,
             ) ?: return false
-            return enabled.split(':').any { it.contains(FreefallIme::class.java.name) }
-        }
+            enabled.split(':').any { it.contains(FreefallIme::class.java.name) }
+        }.getOrDefault(false)
     }
 }
