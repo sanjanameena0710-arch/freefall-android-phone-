@@ -22,10 +22,12 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import android.app.AlertDialog
+import android.widget.LinearLayout
+import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.io.File
 import java.util.Locale
 
 /**
@@ -37,7 +39,7 @@ import java.util.Locale
  * Flow: connect -> grant screen capture -> enable the Freefall accessibility
  * service (and the keyboard for keys) -> hold to talk or type a task.
  */
-class MainActivity : AppCompatActivity(), SessionManager.Listener,
+class MainActivity : ComponentActivity(), SessionManager.Listener,
     FreefallAccessibilityService.Listener {
 
     private lateinit var brainUrl: EditText
@@ -60,6 +62,8 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
     private lateinit var brainRow: View
     private lateinit var geminiHint: TextView
     private lateinit var advancedBrain: CheckBox
+    private lateinit var clearKeyButton: Button
+    private lateinit var privacyAck: CheckBox
 
     private val geminiModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
 
@@ -94,6 +98,49 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashLog()
+        try {
+            setupUi()
+        } catch (th: Throwable) {
+            // Never exit silently on open: show the reason on screen instead.
+            showFallback(th)
+        }
+    }
+
+    private fun writeCrash(th: Throwable) {
+        runCatching {
+            File(filesDir, "freefall-crash.txt").appendText(
+                "\n--- ${System.currentTimeMillis()} ---\n" +
+                    android.util.Log.getStackTraceString(th) + "\n",
+            )
+        }
+    }
+
+    private fun installCrashLog() {
+        runCatching {
+            val prev = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+                runCatching { writeCrash(e) }
+                prev?.uncaughtException(thread, e)
+            }
+        }
+    }
+
+    private fun showFallback(th: Throwable) {
+        writeCrash(th)
+        runCatching {
+            val tv = TextView(this).apply {
+                text = "Freefall shuru nahi hua:\n${th.javaClass.simpleName}: ${th.message}\n\nIs screen ka screenshot bhej do, fix kar dunga."
+                textSize = 16f
+                setPadding(48, 48, 48, 48)
+            }
+            val ll = LinearLayout(this)
+            ll.addView(tv)
+            setContentView(ll)
+        }
+    }
+
+    private fun setupUi() {
         setContentView(R.layout.activity_main)
 
         brainUrl = findViewById(R.id.brainUrl)
@@ -116,6 +163,8 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
         brainRow = findViewById(R.id.brainRow)
         geminiHint = findViewById(R.id.geminiHint)
         advancedBrain = findViewById(R.id.advancedBrain)
+        clearKeyButton = findViewById(R.id.clearKeyButton)
+        privacyAck = findViewById(R.id.privacyAck)
 
         modeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, modeLabels)
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
@@ -129,8 +178,14 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
         // Same-phone brain (Termux/proot) is the realistic advanced setup;
         // 10.0.2.2 only works inside an emulator.
         brainUrl.setText("ws://127.0.0.1:8765/v1/session")
-        geminiKey.setText(prefs.getString("gemini_key", "") ?: "")
+        geminiKey.setText(KeyVault.load(this))
         advancedBrain.setOnCheckedChangeListener { _, _ -> applyAdvancedVisibility() }
+        clearKeyButton.setOnClickListener {
+            KeyVault.clear(this)
+            geminiKey.text.clear()
+            toast("Saved API key delete ho gayi")
+            log("Saved Gemini API key is phone se delete kar di gayi")
+        }
         applyAdvancedVisibility()
 
         SessionManager.listener = this
@@ -156,6 +211,7 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
                 executor,
                 geometry,
                 frameJpeg = { ScreenCaptureService.instance?.lastJpeg },
+                foregroundPackage = { FreefallAccessibilityService.instance?.frontmostPackage },
                 log = { line -> log(line) },
             )
         } catch (e: Exception) {
@@ -168,7 +224,7 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
                 // just saves the key and asks for the one-time permissions.
                 requestPermissions()
                 val key = geminiKey.text.toString().trim()
-                prefs.edit().putString("gemini_key", key).apply()
+                KeyVault.save(this, key)
                 if (key.isEmpty()) {
                     toast("Gemini API key daalo pehle (free)")
                     log("Upar Gemini API key wale box mein key daalo: aistudio.google.com/apikey se free key banti hai. Key sirf is phone mein save hoti hai.")
@@ -263,13 +319,13 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
 
     override fun onResume() {
         super.onResume()
-        FreefallAccessibilityService.instance?.listener = this
-        refreshStatusDots()
+        runCatching { FreefallAccessibilityService.instance?.listener = this }
+        runCatching { refreshStatusDots() }
     }
 
     override fun onPause() {
         FreefallAccessibilityService.instance?.let { if (it.listener === this) it.listener = null }
-        prefs.edit().putString("gemini_key", geminiKey.text.toString().trim()).apply()
+        KeyVault.save(this, geminiKey.text.toString().trim())
         super.onPause()
     }
 
@@ -290,12 +346,15 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
     }
 
     private fun refreshStatusDots() {
-        val am = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
-        val a11yOn = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-            .any { it.resolveInfo.serviceInfo.packageName == packageName }
-        a11yButton.alpha = if (a11yOn) 1f else 0.55f
-        imeButton.alpha = if (FreefallIme.isOurImeEnabled(this)) 1f else 0.55f
-        captureButton.alpha = if (ScreenCaptureService.instance != null) 1f else 0.55f
+        runCatching {
+            if (!::a11yButton.isInitialized) return
+            val am = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
+            val a11yOn = (am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                ?: emptyList()).any { it.resolveInfo.serviceInfo.packageName == packageName }
+            a11yButton.alpha = if (a11yOn) 1f else 0.55f
+            imeButton.alpha = if (FreefallIme.isOurImeEnabled(this)) 1f else 0.55f
+            captureButton.alpha = if (ScreenCaptureService.instance != null) 1f else 0.55f
+        }
     }
 
     // ---- push to talk --------------------------------------------------------
@@ -306,6 +365,8 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
         brainRow.visibility = if (adv) View.VISIBLE else View.GONE
         geminiRow.visibility = if (adv) View.GONE else View.VISIBLE
         geminiHint.visibility = if (adv) View.GONE else View.VISIBLE
+        privacyAck.visibility = if (adv) View.GONE else View.VISIBLE
+        clearKeyButton.visibility = if (adv) View.GONE else View.VISIBLE
         driveConsent.visibility =
             if (adv && modes[modeSpinner.selectedItemPosition.coerceIn(0, modes.lastIndex)] == "drive") View.VISIBLE else View.GONE
         connectButton.text =
@@ -320,10 +381,15 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
             log("Upar key wala box khaali hai - aistudio.google.com/apikey se free key lao aur paste karo")
             return
         }
-        prefs.edit().putString("gemini_key", key).apply()
+        KeyVault.save(this, key)
         if (ScreenCaptureService.instance == null) {
             toast("Pehle Start screen capture dabao")
             log("Screen capture ON karo (upar wala button, permission OK) - Gemini bina screen ke kaam nahi karega")
+            return
+        }
+        if (!privacyAck.isChecked) {
+            toast("Pehle privacy wala tick-box tick karo")
+            log("Privacy: task ke time screen ka screenshot Google Gemini ko jayega. Samajhkar upar wala privacy tick-box tick karo, tabhi task chalega")
             return
         }
         if (FreefallAccessibilityService.instance == null) {
@@ -335,6 +401,7 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
             return
         }
         val model = geminiModels[modelSpinner.selectedItemPosition.coerceIn(0, geminiModels.lastIndex)]
+        log("Screenshot Gemini ko bhej raha hoon ($model) - password/bank app khula hai to pehle band karo")
         log("Task ($model): $task")
         brain.runAsync(key, model, task)
     }
@@ -523,13 +590,16 @@ class MainActivity : AppCompatActivity(), SessionManager.Listener,
     // views off the main thread (CalledFromWrongThreadException = the app
     // exits straight back to the home screen).
     private fun log(line: String) {
+        if (!::statusLog.isInitialized || !::statusScroll.isInitialized) return
         statusLog.post {
-            statusLog.append("\n$line")
-            statusScroll.fullScroll(View.FOCUS_DOWN)
+            runCatching {
+                statusLog.append("\n$line")
+                statusScroll.fullScroll(View.FOCUS_DOWN)
+            }
         }
     }
 
     private fun toast(msg: String) {
-        runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+        runOnUiThread { runCatching { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() } }
     }
 }

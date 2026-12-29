@@ -5,6 +5,13 @@
     android:orientation="vertical"
     android:padding="16dp">
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/version_label"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
     <LinearLayout
         android:id="@+id/geminiRow"
         android:layout_width="match_parent"
@@ -32,6 +39,12 @@
         android:layout_height="wrap_content"
         android:text="@string/gemini_hint"
         android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/clearKeyButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/clear_key" />
 
     <LinearLayout
         android:id="@+id/brainRow"
@@ -107,6 +120,12 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/advanced_brain" />
+
+    <CheckBox
+        android:id="@+id/privacyAck"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_ack" />
 
     <LinearLayout
         android:layout_width="match_parent"

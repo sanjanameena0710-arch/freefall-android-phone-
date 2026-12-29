@@ -26,6 +26,7 @@ class GeminiBrain(
     private val executor: CommandExecutor,
     private val geometry: FrameGeometry,
     private val frameJpeg: () -> ByteArray?,
+    private val foregroundPackage: () -> String? = { null },
     private val log: (String) -> Unit,
 ) {
     @Volatile
@@ -59,6 +60,11 @@ class GeminiBrain(
             val jpeg = awaitFrame()
             if (jpeg == null) {
                 log("Screen frame nahi mila - pehle Start screen capture ON karo (permission do), phir task bhejo")
+                return
+            }
+            val fg = foregroundPackage()?.lowercase()
+            if (fg != null && SENSITIVE_PKGS.any { fg.contains(it) }) {
+                log("Sensitive app khula hai ($fg) - iski screen Gemini ko NAHI bhej raha. Pehle woh app band karo, phir task bhejo")
                 return
             }
             val answer = ask(apiKey, model, task, jpeg, step, history.toString())
@@ -159,7 +165,7 @@ class GeminiBrain(
             client.newCall(request).execute().use { resp ->
                 val text = resp.body?.string() ?: ""
                 if (!resp.isSuccessful) {
-                    log(httpError(resp.code, text))
+                    log(httpError(resp.code, text).let { if (apiKey.isNotEmpty()) it.replace(apiKey, "***") else it })
                     return null
                 }
                 val root = JSONObject(text)
@@ -321,6 +327,11 @@ Rules: ONE action per reply. To open an app, use key home first if needed, then 
         private const val SETTLE_MS = 900L
         private const val FRAME_TRIES = 10
         private const val FRAME_WAIT_MS = 250L
+
+        private val SENSITIVE_PKGS = listOf(
+            "bank", "wallet", "paytm", "phonepe", "bhim", "keeper", "bitwarden",
+            "onepassword", "lastpass", "authenticator", "sbi", "hdfc", "icici", "kotak", "axisbank",
+        )
 
         private val KEY_NAMES = setOf(
             "forwarddelete", "left", "right", "up", "down", "end", "pageup", "pagedown",
