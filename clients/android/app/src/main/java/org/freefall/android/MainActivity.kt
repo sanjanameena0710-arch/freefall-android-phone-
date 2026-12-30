@@ -818,7 +818,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                     }
                     val del = Button(this).apply {
                         text = "Delete"
-                        textAllCaps = false
+                        setAllCaps(false)
                         background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_button_neutral)
                         setTextColor(Color.parseColor("#FCA5A5"))
                         setOnClickListener { deleteChat(s.id) }
