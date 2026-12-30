@@ -4,26 +4,51 @@
     <string name="a11y_label">Freefall accessibility</string>
     <string name="ime_label">Freefall keyboard</string>
 
+    <string name="version_label">Freefall v0.3.0</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_history">Chats</string>
+    <string name="nav_new_chat">+ New chat</string>
+
+    <string name="provider_section">AI Provider (API Gateway)</string>
+    <string name="provider_key_hint">Is provider ki API key</string>
+    <string name="model_label">Model (Auto = provider ka best free/default)</string>
+    <string name="custom_base_hint">Base URL, jaise https://api.openrouter.ai/api/v1</string>
+    <string name="custom_model_hint">Model naam, jaise deepseek/deepseek-chat</string>
+    <string name="check_api">API check karo (key + model test)</string>
+    <string name="clear_key">Saved API key delete karo</string>
+    <string name="privacy_ack">Main samajhta hoon: task ke time screen ka screenshot chune gaye AI provider (Google/OpenAI/Anthropic/Custom) ko jayega. Password, bank ya OTP wali screen is samay mat kholo.</string>
+
+    <string name="phone_section">Phone control (permissions)</string>
+    <string name="voice_label">Awaaz ki bhasha (bolne ke liye)</string>
+
+    <string name="advanced_section">Advanced: purana brain-server mode</string>
+    <string name="advanced_brain">Brain server use karna hai (advanced) — purana URL mode</string>
     <string name="brain_url">Brain URL</string>
     <string name="brain_url_hint">ws://192.168.x.x:8765/v1/session</string>
-    <string name="mode">Mode</string>
     <string name="connect">Connect</string>
     <string name="disconnect">Disconnect</string>
+    <string name="drive_consent">I allow Freefall to control this phone in Drive mode</string>
+
     <string name="start_capture">Start screen capture</string>
     <string name="stop_capture">Stop capture</string>
     <string name="a11y_settings">Accessibility settings</string>
     <string name="ime_settings">Keyboard settings</string>
+
+    <string name="chat_hint">Task likho… (Hindi ya English)</string>
     <string name="talk">Hold to talk</string>
-    <string name="task_hint">Type a task (English command words; any language for the task itself)</string>
+    <string name="talk_button">🎤 Bolo</string>
     <string name="send">Send</string>
-    <string name="stop_escape">Stop (Back)</string>
-    <string name="drive_consent">I allow Freefall to control this phone in Drive mode</string>
+    <string name="stop_escape">Stop</string>
+
+    <string name="history_title">Local chat history</string>
+    <string name="history_hint">Saari chats sirf is phone mein save hoti hain. Kisi server par nahi jaatin.</string>
+    <string name="clear_history">Saari history delete karo</string>
+
+    <string name="debug_label">Debug log</string>
     <string name="status_idle">Not connected.</string>
+    <string name="mode">Mode</string>
+    <string name="task_hint">Type a task</string>
     <string name="gemini_key_hint">Gemini API key (free wali)</string>
-    <string name="gemini_hint">Free key: aistudio.google.com/apikey pe banao. Key encrypted karke sirf is phone mein save hoti hai. Dhyaan: task ke time screen ka screenshot Google Gemini ko jata hai — free tier mein Google us data ko products improve karne ke liye use kar sakta hai, isliye password/bank/OTP wali screen task ke time mat kholo.</string>
+    <string name="gemini_hint">Free key: aistudio.google.com/apikey</string>
     <string name="start_gemini">Start</string>
-    <string name="advanced_brain">Brain server use karna hai (advanced) — purana URL mode</string>
-    <string name="privacy_ack">Main samajhta hoon: task ke time screen ka screenshot Google Gemini ko jayega. Password, bank ya OTP wali screen is samay mat kholo.</string>
-    <string name="clear_key">Saved API key delete karo</string>
-    <string name="version_label">Freefall v0.2.1 — Gemini mode (phone mein hi brain, koi server nahi)</string>
 </resources>
