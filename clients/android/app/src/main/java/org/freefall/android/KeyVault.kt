@@ -11,54 +11,66 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores the user's Gemini API key encrypted at rest.
+ * Stores AI API keys encrypted at rest, one slot per provider
+ * (gemini / openai / anthropic / custom).
  *
- * The key is AES-GCM encrypted with a key held in the Android KeyStore
- * (hardware-backed on most phones), so the SharedPreferences file only
- * ever holds ciphertext. Nothing here throws: any keystore failure falls
- * back to plain on-device storage (still never backed up: the manifest
- * sets allowBackup=false) or to an empty key the user re-enters.
- * The key is never logged anywhere.
+ * Ciphertext only in SharedPreferences; the AES-GCM key lives in the
+ * Android KeyStore. Nothing here throws: keystore failures fall back
+ * to plain on-device storage (manifest: allowBackup=false) or an
+ * empty key the user re-enters. Keys are never logged.
+ * The legacy single gemini_key_enc entry is migrated transparently.
  */
 object KeyVault {
     private const val ALIAS = "freefall_gemini_key_v1"
-    private const val ENC_KEY = "gemini_key_enc"
     private const val PLAIN_KEY = "gemini_key"
     private const val GCM_TAG_BITS = 128
 
-    fun save(context: Context, plain: String) {
+    private fun encKey(slot: String): String =
+        if (slot == "gemini") "gemini_key_enc" else "enc_${slot}_v1"
+
+    private fun plainKey(slot: String): String =
+        if (slot == "gemini") PLAIN_KEY else "plain_${slot}_v1"
+
+    fun save(context: Context, slot: String, plain: String) {
         val trimmed = plain.trim()
         val prefs = context.getSharedPreferences("freefall", Context.MODE_PRIVATE)
         if (trimmed.isEmpty()) {
-            prefs.edit().remove(ENC_KEY).remove(PLAIN_KEY).apply()
+            prefs.edit().remove(encKey(slot)).remove(plainKey(slot)).apply()
             return
         }
         val enc = runCatching { encrypt(trimmed) }.getOrNull()
         if (enc != null) {
-            prefs.edit().putString(ENC_KEY, enc).remove(PLAIN_KEY).apply()
+            prefs.edit().putString(encKey(slot), enc).remove(plainKey(slot)).apply()
         } else {
-            prefs.edit().putString(PLAIN_KEY, trimmed).apply()
+            prefs.edit().putString(plainKey(slot), trimmed).apply()
         }
     }
 
-    fun load(context: Context): String {
+    fun load(context: Context, slot: String): String {
         val prefs = context.getSharedPreferences("freefall", Context.MODE_PRIVATE)
-        val encStr = prefs.getString(ENC_KEY, null)
+        val encStr = prefs.getString(encKey(slot), null)
         if (!encStr.isNullOrEmpty()) {
             val dec = runCatching { decrypt(encStr) }.getOrNull()
             if (!dec.isNullOrEmpty()) return dec
-            // Keystore key gone (lock-screen change etc.): user re-enters.
-            return ""
+            return "" // keystore key gone (lock-screen change): re-enter
         }
-        val plain = prefs.getString(PLAIN_KEY, "") ?: ""
-        if (plain.isNotEmpty()) save(context, plain) // migrate legacy plain
-        return plain
+        val plain = prefs.getString(plainKey(slot), "") ?: ""
+        if (plain.isNotEmpty()) {
+            save(context, slot, plain) // migrate legacy plain entry
+            return plain
+        }
+        return ""
     }
 
-    fun clear(context: Context) {
+    fun clear(context: Context, slot: String) {
         context.getSharedPreferences("freefall", Context.MODE_PRIVATE)
-            .edit().remove(ENC_KEY).remove(PLAIN_KEY).apply()
+            .edit().remove(encKey(slot)).remove(plainKey(slot)).apply()
     }
+
+    // Legacy single-key convenience (gemini slot).
+    fun save(context: Context, plain: String) = save(context, "gemini", plain)
+    fun load(context: Context): String = load(context, "gemini")
+    fun clear(context: Context) = clear(context, "gemini")
 
     private fun secretKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
