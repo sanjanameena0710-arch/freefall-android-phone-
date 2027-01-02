@@ -7,6 +7,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -146,6 +147,14 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
     private lateinit var checkResult: TextView
     private lateinit var clearKeyButton: Button
     private lateinit var privacyAck: CheckBox
+    private lateinit var jarvisToggle: CheckBox
+    private lateinit var memorySummary: TextView
+    private lateinit var memoryNoteInput: EditText
+    private lateinit var memorySaveButton: Button
+    private lateinit var memoryClearButton: Button
+    private var jarvisOrb: FloatingOrb? = null
+    private var currentTaskText: String = ""
+    private var lastStepNum: Int = 0
 
     private lateinit var clearHistoryButton: Button
     private lateinit var historyContainer: LinearLayout
@@ -370,6 +379,11 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         clearKeyButton = findViewById(R.id.clearKeyButton)
         privacyAck = findViewById(R.id.privacyAck)
         privacyAck.isChecked = prefs.getBoolean("privacy_ack", false)
+        jarvisToggle = findViewById(R.id.jarvisToggle)
+        memorySummary = findViewById(R.id.memorySummary)
+        memoryNoteInput = findViewById(R.id.memoryNoteInput)
+        memorySaveButton = findViewById(R.id.memorySaveButton)
+        memoryClearButton = findViewById(R.id.memoryClearButton)
 
         clearHistoryButton = findViewById(R.id.clearHistoryButton)
         historyContainer = findViewById(R.id.historyContainer)
@@ -383,6 +397,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
 
         // Advanced brain (same-phone Termux/proot is realistic; 10.0.2.2 is emulator-only).
+        runCatching { MemoryStore.init(this) }
         brainUrl.setText("ws://127.0.0.1:8765/v1/session")
 
         // ---- provider (API gateway) initial state ----
@@ -441,13 +456,13 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
         settleSpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_item,
-            listOf("0.5 second", "0.9 second", "1.5 second"),
+            listOf("0.4 second", "0.7 second", "1.2 second"),
         ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
         maxStepsSpinner.setSelection(
             when (prefs.getInt("max_steps", 30)) { 10 -> 0; 20 -> 1; 50 -> 3; else -> 2 },
         )
         settleSpinner.setSelection(
-            when (prefs.getInt("settle_ms", 900)) { 500 -> 0; 1500 -> 2; else -> 1 },
+            when (prefs.getInt("settle_ms", 700)) { 400 -> 0; 1200 -> 2; else -> 1 },
         )
         maxStepsSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -459,7 +474,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         }
         settleSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val v = listOf(500, 900, 1500)[position.coerceIn(0, 2)]
+                val v = listOf(400, 700, 1200)[position.coerceIn(0, 2)]
                 prefs.edit().putInt("settle_ms", v).apply()
                 this@MainActivity.brain?.settleMs = v.toLong()
             }
@@ -473,6 +488,24 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             }
         }
         showKeyCheck.setOnCheckedChangeListener { _, checked -> toggleKeyVisibility(checked) }
+        jarvisToggle.isChecked = prefs.getBoolean("jarvis_orb", false)
+        jarvisToggle.setOnCheckedChangeListener { _, checked -> setJarvisEnabled(checked, fromUser = true) }
+        if (jarvisToggle.isChecked) setJarvisEnabled(true, fromUser = false)
+        memorySaveButton.setOnClickListener {
+            val t = memoryNoteInput.text.toString().trim()
+            if (t.isNotEmpty()) {
+                MemoryStore.addNote(t)
+                memoryNoteInput.text.clear()
+                toast("Memory me save ho gaya")
+                refreshMemorySummary()
+            }
+        }
+        memoryClearButton.setOnClickListener {
+            MemoryStore.clearAll()
+            refreshMemorySummary()
+            toast("Memory saaf ho gayi")
+        }
+        refreshMemorySummary()
 
         advancedBrain.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("advanced_brain", checked).apply()
@@ -569,11 +602,13 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                 frameJpeg = { ScreenCaptureService.instance?.lastJpeg },
                 foregroundPackage = { FreefallAccessibilityService.instance?.frontmostPackage },
                 a11yContext = { buildA11yContext(geometry) },
+                memoryContext = { MemoryStore.brainContext() },
+                appsContext = { MemoryStore.appsPromptLine(this@MainActivity) },
                 refreshGeometry = { refreshGeometryNow() },
                 log = { line -> log(line) },
                 onSay = { say -> addAiBubble(say) },
                 onFinished = { status -> onBrainFinished(status) },
-                onStep = { step, line -> lastStepText = "Step $step: $line" },
+                onStep = { step, line -> lastStepNum = step; lastStepText = "Step $step: $line" },
                 confirmAction = { line ->
                     if (::confirmEachCheck.isInitialized && confirmEachCheck.isChecked) {
                         confirmActionDialog(line)
@@ -664,10 +699,19 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         log("Ready: ${currentProviderDef().label} / ${resolveModelNameSafe()} \u00b7 mode $localMode \u00b7 privacy ${if (privacyAck.isChecked) "tick hai" else "tick NAHI hai (Settings me tick karo)"} \u00b7 local mode me 'Not connected' normal hai")
     }
 
+    override fun onDestroy() {
+        jarvisOrb?.stop()
+        jarvisOrb = null
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         runCatching { FreefallAccessibilityService.instance?.listener = this }
         runCatching { refreshStatusDots() }
+        runCatching {
+            if (prefs.getBoolean("jarvis_orb", false)) setJarvisEnabled(true, fromUser = false)
+        }
     }
 
     override fun onPause() {
@@ -1273,6 +1317,60 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         updateAgentUi()
     }
 
+    private fun onJarvisNote(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        brain?.postUserNote(t)
+        MemoryStore.addNote("Beech task me user ne kaha: $t")
+        notice("📩 Jarvis note AI ko bhej diya hai: $t")
+        refreshMemorySummary()
+    }
+
+    private fun refreshMemorySummary() {
+        runCatching {
+            if (::memorySummary.isInitialized) {
+                memorySummary.text = MemoryStore.summaryForUi()
+            }
+        }
+    }
+
+    private fun setJarvisEnabled(on: Boolean, fromUser: Boolean) {
+        if (on) {
+            prefs.edit().putBoolean("jarvis_orb", true).apply()
+            if (!android.provider.Settings.canDrawOverlays(this)) {
+                prefs.edit().putBoolean("jarvis_orb", false).apply()
+                runCatching { if (::jarvisToggle.isInitialized) jarvisToggle.isChecked = false }
+                if (fromUser) {
+                    toast("Jarvis side icon ke liye pehle floating window (Draw over other apps) permission do, phir toggle ON karo")
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName"),
+                            )
+                        )
+                    }
+                }
+                return
+            }
+            if (jarvisOrb == null) {
+                jarvisOrb = FloatingOrb(
+                    this,
+                    stepText = { lastStepText },
+                    pausedNow = { brain?.isPaused() == true },
+                    onTogglePause = { togglePause() },
+                    onStop = { stopAll() },
+                    onNote = { text -> onJarvisNote(text) },
+                    onMic = { recognizeOnce { txt -> onJarvisNote(txt) } },
+                ).also { it.start() }
+            }
+        } else {
+            prefs.edit().putBoolean("jarvis_orb", false).apply()
+            jarvisOrb?.stop()
+            jarvisOrb = null
+        }
+    }
+
     private fun togglePause() {
         val b = brain ?: return
         if (!runningLocal) {
@@ -1340,7 +1438,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
 
     private fun applyBehaviourPrefs() {
         val ms = prefs.getInt("max_steps", 30)
-        val settle = prefs.getInt("settle_ms", 900).toLong()
+        val settle = prefs.getInt("settle_ms", 700).toLong()
         brain?.let {
             it.maxSteps = ms
             it.settleMs = settle
@@ -1356,6 +1454,8 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             else -> "Task khatam ($status) \u2014 poori detail debug log me hai"
         }
         notice(finishMsg)
+        runCatching { MemoryStore.recordTask(currentTaskText, status, lastStepNum) }
+        refreshMemorySummary()
         synchronized(chatLock) {
             chats.firstOrNull { it.id == currentChatId }?.status = status
         }
@@ -1412,8 +1512,13 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         val t = text.trim()
         if (t.isEmpty()) return
         if (!advancedBrain.isChecked && !SessionManager.isConnected && runningLocal) {
-            toast("Ek task chal raha hai — pehle Stop dabao")
-            notice("Pichhla task abhi chal raha hai. Stop dabakar naya task bhejo")
+            // Task chal raha hai: naya task baad me. Ye text beech me
+            // AI ko note ke roop me bhej do (Jarvis style correction) -
+            // wo agle step se iska dhyaan rakhega.
+            addUserBubble(t)
+            brain?.postUserNote(t)
+            MemoryStore.addNote("Beech task me user ne kaha: $t")
+            notice("📩 Note AI ko bhej diya hai — wo agle step me iska dhyaan rakhega. ROKNA hai to Stop dabao")
             return
         }
         addUserBubble(t)
@@ -1492,6 +1597,8 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         updateAgentUi()
         log("Screenshot ${def.label} ko bhej raha hoon ($model) - password/bank app khula hai to pehle band karo")
         log("Task (${def.label} / $model): $task")
+        currentTaskText = task
+        lastStepNum = 0
         loop.runAsync(aiProvider(def.id), key, base, model, task, mode = effectiveExecMode())
         showPanel("chat")
     }

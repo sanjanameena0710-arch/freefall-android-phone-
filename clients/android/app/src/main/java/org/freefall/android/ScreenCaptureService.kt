@@ -138,7 +138,9 @@ class ScreenCaptureService : Service() {
         density = resources.displayMetrics.density
         SessionManager.geometry.updateScreen(screenW, screenH, density)
 
-        // Model-friendly JPEG: at most 1280 px wide, aspect kept.
+        // Model-friendly JPEG: at most 800 px wide, aspect kept. Small
+        // frames upload/transmit much faster on 4G (steps feel quicker);
+        // coordinates are relative 0..1000 so tap accuracy is unchanged.
         outW = if (screenW > MAX_FRAME_W) MAX_FRAME_W else screenW
         outH = (screenH.toFloat() * outW / screenW).roundToInt()
 
@@ -254,8 +256,8 @@ class ScreenCaptureService : Service() {
     }
 
     companion object {
-        private const val MAX_FRAME_W = 1280
-        private const val JPEG_QUALITY = 72
+        private const val MAX_FRAME_W = 800
+        private const val JPEG_QUALITY = 68
 
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
