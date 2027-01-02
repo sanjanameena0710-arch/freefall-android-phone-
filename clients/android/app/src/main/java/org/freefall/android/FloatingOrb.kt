@@ -179,7 +179,7 @@ class FloatingOrb(
 
         fun orbButton(label: String, color: String): Button = Button(ctx).apply {
             text = label
-            textAllCaps = false
+            setAllCaps(false)
             textSize = 13f
             setTextColor(Color.parseColor(color))
             background = roundBg("#1F2937", 12)
