@@ -90,7 +90,7 @@ object ProviderCatalog {
     fun byId(id: String): ProviderDef = all.firstOrNull { it.id == id } ?: all.first()
 }
 
-private object AiHttp {
+object AiHttp {
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
