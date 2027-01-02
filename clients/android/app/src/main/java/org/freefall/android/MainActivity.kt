@@ -1451,6 +1451,8 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             status.startsWith("done") -> "✅ Task ho gaya"
             status == "stopped" -> "⏹ Task roka gaya"
             status == "max" -> "⚠️ Steps khatam ho gaye \u2014 kaam adha reh sakta hai. Task box me likho kya bacha hai, phir Send dabao"
+            status == "screen_black" -> "📵 Screen kaali mili \u2014 phone so gaya tha ya capture atak gaya. Phone jagao (power button), capture ON rakho, phir task dobara bhejo"
+            status == "capture_off" -> "📷 Screen capture band ho gaya tha \u2014 Start screen capture dabao (Home/Settings), permission OK karo, phir task dobara bhejo"
             else -> "Task khatam ($status) \u2014 poori detail debug log me hai"
         }
         notice(finishMsg)

@@ -48,6 +48,8 @@ class ScreenCaptureService : Service() {
     /** Last encoded frame's pixels, for on-demand re-sends on an idle screen. */
     private var lastBitmap: Bitmap? = null
 
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
     /** Last encoded JPEG bytes: the local brain reads these. */
     @Volatile
     var lastJpeg: ByteArray? = null
@@ -137,6 +139,7 @@ class ScreenCaptureService : Service() {
         }
         density = resources.displayMetrics.density
         SessionManager.geometry.updateScreen(screenW, screenH, density)
+        acquireWakeLock()
 
         // Model-friendly JPEG: at most 800 px wide, aspect kept. Small
         // frames upload/transmit much faster on 4G (steps feel quicker);
@@ -235,7 +238,26 @@ class ScreenCaptureService : Service() {
         }, 400)
     }
 
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            wakeLock = pm.newWakeLock(
+                android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                "freefall:capture",
+            ).apply {
+                setReferenceCounted(false)
+                acquire(30 * 60 * 1000L)
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+    }
+
     private fun stopCapture() {
+        releaseWakeLock()
         handler?.removeCallbacks(heartbeat)
         virtualDisplay?.release()
         virtualDisplay = null

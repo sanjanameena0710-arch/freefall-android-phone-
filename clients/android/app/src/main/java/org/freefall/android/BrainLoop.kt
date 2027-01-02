@@ -105,9 +105,37 @@ class BrainLoop(
                 step++
 
                 refreshGeometry()
-                val jpeg = awaitFreshFrame()
+                var jpeg = awaitFreshFrame()
+
+                // --- black/stale screen guard: phone so gaya (screen
+                //     kaali) ya capture atak gaya to AI ko andha tap mat
+                //     karne do. Thoda wait karke dobara dekho; phir bhi
+                //     kaala rahe to saaf bol kar ruk jao. ---
+                var screenRetries = 0
+                while (jpeg != null && isScreenProblem(jpeg)) {
+                    screenRetries++
+                    if (screenRetries == 1) {
+                        onSay("Screen kaali/frozen lag rahi hai \u2014 phone jagao (power button), thoda rukna\u2026")
+                        log("\u26a0\ufe0f Screen kaali/frozen frame mili - wait karke dubara dekh raha hoon (phone so gaya hoga ya capture atak gaya)")
+                    }
+                    if (screenRetries > 5 || stopped) break
+                    var waitedMs = 0L
+                    while (waitedMs < 2000L && !stopped) {
+                        while (paused && !stopped) SystemClock.sleep(150)
+                        SystemClock.sleep(250)
+                        waitedMs += 250
+                    }
+                    refreshGeometry()
+                    jpeg = awaitFreshFrame()
+                }
                 if (jpeg == null) {
-                    log("Screen frame nahi mila - pehle Start screen capture ON karo (Settings me hai, permission do), phir task bhejo")
+                    outcome = "capture_off"
+                    log("Screen frame nahi mila - capture band ho gaya lagta hai. Home/Settings se Start screen capture dabao, permission OK karo, phir task dobara bhejo")
+                    return
+                }
+                if (isScreenProblem(jpeg)) {
+                    outcome = "screen_black"
+                    log("Screen kaali hi rahi - phone so gaya hoga ya capture atak gaya. Phone jagao (power button), capture ON rakho, phir task dobara bhejo")
                     return
                 }
                 val fg = foregroundPackage()?.lowercase()
@@ -300,6 +328,49 @@ class BrainLoop(
         return frameJpeg()
     }
 
+    /** True when the frame cannot be trusted: capture service gone,
+     *  frame timestamp stale (display off / frozen), or the image is
+     *  (almost) entirely black (screen asleep or locked). */
+    private fun isScreenProblem(jpeg: ByteArray): Boolean {
+        val svc = ScreenCaptureService.instance ?: return true
+        if (svc.lastJpegAtMs > 0 && System.currentTimeMillis() - svc.lastJpegAtMs > 7000) {
+            return true
+        }
+        return isMostlyBlack(jpeg)
+    }
+
+    private fun isMostlyBlack(jpeg: ByteArray): Boolean {
+        return runCatching {
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
+                ?: return false
+            try {
+                var dark = 0
+                var total = 0
+                var y = 0
+                while (y < bmp.height) {
+                    var x = 0
+                    while (x < bmp.width) {
+                        val px = bmp.getPixel(x, y)
+                        total++
+                        if (
+                            android.graphics.Color.red(px) < 14 &&
+                            android.graphics.Color.green(px) < 14 &&
+                            android.graphics.Color.blue(px) < 14
+                        ) {
+                            dark++
+                        }
+                        x += 2
+                    }
+                    y += 2
+                }
+                total > 0 && dark * 100 / total >= 98
+            } finally {
+                bmp.recycle()
+            }
+        }.getOrDefault(false)
+    }
+
     private fun prompt(task: String, step: Int, history: String, fg: String?, ax: String): String {
         val hist = history.ifEmpty { "(none yet)" }
         val fgLine = fg?.let { "Current foreground app package: $it\n" } ?: ""
@@ -326,7 +397,7 @@ Actions:
 - wait: wait for loading
 - done: task fully complete (say what was done)
 - ask: you need information only the user knows (say = the question)
-Rules: ONE action per reply. App kholne ke liye open_app use karo (jaise {"action":"open_app","app":"Clock"}). HOME key sirf tab dabao jab sach me home-screen ki koi cheez (widget/shortcut) chahiye. Agar open_app fail ho jaye (app mili nahi) tabhi HOME dabakar icon dhoondho. Jo app abhi khuli dikh rahi hai usi ke hisaab se action lo - agar Freefall khula hai to samjho tum abhi target app me NAHI ho. Before typing, tap the field. Agar screen elements list mili hai to button/field ke coordinates wahi se lo (center point diya hai). History me likha hoga pichhla action ke baad screen badli ya nahi - dhyaan do. Never tap password fields, payment or send-money buttons; use ask instead. If the target is not visible, swipe or scroll to find it. If something is already done, verify on screen before saying done. User se dost ki tarah short Hinglish me baat karo (say field). say me wahi likho jo screen par sach me dikh raha hai - andaza mat lagao. Memory me user ki aadat/pasand di hai to use kaam par lagao.
+Rules: ONE action per reply. App kholne ke liye open_app use karo (jaise {"action":"open_app","app":"Clock"}). HOME key sirf tab dabao jab sach me home-screen ki koi cheez (widget/shortcut) chahiye. Agar open_app fail ho jaye (app mili nahi) tabhi HOME dabakar icon dhoondho. Jo app abhi khuli dikh rahi hai usi ke hisaab se action lo - agar Freefall khula hai to samjho tum abhi target app me NAHI ho. Before typing, tap the field. Agar screen elements list mili hai to button/field ke coordinates wahi se lo (center point diya hai). History me likha hoga pichhla action ke baad screen badli ya nahi - dhyaan do. Never tap password fields, payment or send-money buttons; use ask instead. If the target is not visible, swipe or scroll to find it. If something is already done, verify on screen before saying done. User se dost ki tarah short Hinglish me baat karo (say field). say me wahi likho jo screen par sach me dikh raha hai - andaza mat lagao. Memory me user ki aadat/pasand di hai to use kaam par lagao. Agar screenshot kaala aaye to tap/swipe mat karo - wait bhejo, system khud sambhal lega.
 """.trimIndent()
     }
 
