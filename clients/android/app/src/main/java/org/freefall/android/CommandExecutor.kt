@@ -188,6 +188,26 @@ class CommandExecutor(
      * the top device complaint ("Approve dabane par home par phuch
      * jata hai"). Label match: exact, then prefix, then contains.
      */
+    /** Levenshtein distance, for fuzzy app-name matching ("watsapp"). */
+    private fun lev(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        var cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            }
+            val tmp = prev
+            prev = cur
+            cur = tmp
+        }
+        return prev[b.length]
+    }
+
     private fun openApp(cmdId: String, tokens: List<String>): Outcome {
         val name = tokens.drop(1).joinToString(" ").trim()
         if (name.isEmpty()) return bad(cmdId, "bad_command: open_app <AppName>")
@@ -204,6 +224,10 @@ class CommandExecutor(
         if (name.contains('.') && !name.contains(' ') && launch(name)) {
             return Outcome(cmdId, true, via = "open_app")
         }
+        // Learned alias (e.g. user aksar "watsapp" bolta hai) -> real app
+        MemoryStore.aliasPkg(name.lowercase())?.let { pkg ->
+            if (launch(pkg)) return Outcome(cmdId, true, via = "open_app")
+        }
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         @Suppress("DEPRECATION")
         val apps = runCatching { pm.queryIntentActivities(query, 0) }.getOrDefault(emptyList())
@@ -213,13 +237,18 @@ class CommandExecutor(
             Cand(pkg, ri.loadLabel(pm).toString())
         }
         val q = name.lowercase()
+        val nq = q.filter { it.isLetterOrDigit() }
         val ranked = cands.mapNotNull { c ->
             val l = c.label.lowercase()
+            val nl = l.filter { it.isLetterOrDigit() }
             val rank = when {
                 l == q -> 0
-                l.startsWith(q) -> 1
-                l.contains(q) -> 2
-                c.pkg.lowercase().contains(q) -> 3
+                nl == nq -> 1
+                l.startsWith(q) -> 2
+                l.contains(q) -> 3
+                q.length >= 3 && lev(q, l) <= 1 -> 3
+                q.length >= 4 && lev(q, l) <= maxOf(2, q.length / 4) -> 4
+                c.pkg.lowercase().contains(q) -> 5
                 else -> return@mapNotNull null
             }
             rank to c
@@ -227,6 +256,10 @@ class CommandExecutor(
         val best = ranked.firstOrNull()?.second
             ?: return bad(cmdId, "app_not_found: '$name' naam ki app phone me nahi mili")
         return if (launch(best.pkg)) {
+            // Learn: user ke bole naam ko asli app se jod do (agli baar
+            // "watsapp" seedha WhatsApp kholega) + favourite count badhao.
+            MemoryStore.learnAlias(name, best.label, best.pkg)
+            MemoryStore.bumpApp(best.label)
             Outcome(cmdId, true, via = "open_app")
         } else {
             bad(cmdId, "app_not_found: '${best.label}' khul nahi payi")

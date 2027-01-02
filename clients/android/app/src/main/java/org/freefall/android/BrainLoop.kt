@@ -28,6 +28,8 @@ class BrainLoop(
     private val onFinished: (String) -> Unit = {},
     private val onStep: (Int, String) -> Unit = { _, _ -> },
     private val confirmAction: ((String) -> Boolean)? = null,
+    private val memoryContext: () -> String = { "" },
+    private val appsContext: () -> String = { "" },
 ) {
     @Volatile
     private var stopped = false
@@ -40,10 +42,18 @@ class BrainLoop(
     var maxSteps: Int = 30
 
     @Volatile
-    var settleMs: Long = 900L
+    var settleMs: Long = 700L
 
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "freefall-brain").apply { isDaemon = true }
+    }
+
+    /** Mid-task user notes (Jarvis panel / chat while busy), drained
+     *  into the history at the start of every step. */
+    private val inbox = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
+    fun postUserNote(text: String) {
+        if (text.isNotBlank()) inbox.add(text.trim())
     }
 
     fun pause() {
@@ -117,6 +127,12 @@ class BrainLoop(
                     )
                     log("🔍 Verify [$prevLine]: screen ${if (changed) "badli ✅" else "nahi badli ⚠️"}")
                     prevLine = null
+                }
+
+                while (true) {
+                    val note = inbox.poll() ?: break
+                    history.append("\nUser ne beech me kaha: \"$note\" - agla action iske hisaab se lo")
+                    log("📩 Tumhara note mila: $note")
                 }
 
                 val promptText = prompt(task, step, history.toString(), fg, a11yContext())
@@ -288,11 +304,13 @@ class BrainLoop(
         val hist = history.ifEmpty { "(none yet)" }
         val fgLine = fg?.let { "Current foreground app package: $it\n" } ?: ""
         val axBlock = ax.trim().let { if (it.isEmpty()) "" else "$it\n" }
+        val appsLine = appsContext().trim().let { if (it.isEmpty()) "" else "Phone ki installed apps (open_app me naam sahi likho): $it\n" }
+        val memLine = memoryContext().trim().let { if (it.isEmpty()) "" else "$it\n" }
         return """
 You are controlling an Android phone for the user. The attached image is the current phone screen.
 User task (may be Hindi or English): "$task"
 Step $step of $maxSteps. Actions already done: $hist
-$fgLine$axBlock
+$fgLine$axBlock$appsLine$memLine
 Reply with ONLY one JSON object, no markdown, no other text:
 {"action":"tap","x":500,"y":500,"say":"short Hinglish note"}
 "x","y","x2","y2" are integers 0..1000 relative to the screenshot, origin top-left.
@@ -308,7 +326,7 @@ Actions:
 - wait: wait for loading
 - done: task fully complete (say what was done)
 - ask: you need information only the user knows (say = the question)
-Rules: ONE action per reply. App kholne ke liye open_app use karo (jaise {"action":"open_app","app":"Clock"}). HOME key sirf tab dabao jab sach me home-screen ki koi cheez (widget/shortcut) chahiye. Agar open_app fail ho jaye (app mili nahi) tabhi HOME dabakar icon dhoondho. Jo app abhi khuli dikh rahi hai usi ke hisaab se action lo - agar Freefall khula hai to samjho tum abhi target app me NAHI ho. Before typing, tap the field. Agar screen elements list mili hai to button/field ke coordinates wahi se lo (center point diya hai). History me likha hoga pichhla action ke baad screen badli ya nahi - dhyaan do. Never tap password fields, payment or send-money buttons; use ask instead. If the target is not visible, swipe or scroll to find it. If something is already done, verify on screen before saying done.
+Rules: ONE action per reply. App kholne ke liye open_app use karo (jaise {"action":"open_app","app":"Clock"}). HOME key sirf tab dabao jab sach me home-screen ki koi cheez (widget/shortcut) chahiye. Agar open_app fail ho jaye (app mili nahi) tabhi HOME dabakar icon dhoondho. Jo app abhi khuli dikh rahi hai usi ke hisaab se action lo - agar Freefall khula hai to samjho tum abhi target app me NAHI ho. Before typing, tap the field. Agar screen elements list mili hai to button/field ke coordinates wahi se lo (center point diya hai). History me likha hoga pichhla action ke baad screen badli ya nahi - dhyaan do. Never tap password fields, payment or send-money buttons; use ask instead. If the target is not visible, swipe or scroll to find it. If something is already done, verify on screen before saying done. User se dost ki tarah short Hinglish me baat karo (say field). say me wahi likho jo screen par sach me dikh raha hai - andaza mat lagao. Memory me user ki aadat/pasand di hai to use kaam par lagao.
 """.trimIndent()
     }
 

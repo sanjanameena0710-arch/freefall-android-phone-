@@ -128,3 +128,20 @@ as Drive-equivalent because Android has a single screen.
   executed; the model is told to use open_app or tap what is visible.
 - Confirm dialog warns when the action is `press home`.
 - Live preview height 150dp -> 210dp for readability.
+
+## v0.5.0 (device feedback: apps/fuzzy names, slow steps, Jarvis + memory)
+- App knowledge: the brain prompt now lists the phone's installed
+  launchable apps, and `open_app` matches fuzzily (normalised +
+  Levenshtein), so "watsapp" opens WhatsApp.
+- Speed: capture frames capped at 800px (JPEG 68) instead of 1280/72 —
+  much smaller uploads on 4G; default settle 900ms -> 700ms (options
+  0.4/0.7/1.2s). Tap coordinates are relative, so accuracy is unchanged.
+- Jarvis orb: optional floating draggable orb (TYPE_APPLICATION_OVERLAY)
+  with a mini panel (live step, Pause/Stop, note box, mic). Mid-task
+  notes (panel, mic, or typing while busy) are drained into the brain
+  history at the next step via BrainLoop.postUserNote.
+- Memory (filesDir/jarvis_memory.json via MemoryStore): task diary,
+  favourite apps, learned name aliases, and user-taught notes/habits,
+  fed back into the prompt each step and shown in a Settings card with
+  add/clear controls. Self-improvement loop: finished tasks, successful
+  app opens and mid-task corrections all write memory automatically.
