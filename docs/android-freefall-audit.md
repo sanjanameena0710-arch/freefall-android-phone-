@@ -116,3 +116,15 @@ as Drive-equivalent because Android has a single screen.
   Stop is always visible; permission buttons no longer dimmed.
 - SessionManager: no more "disconnected: reconnecting" spam on first
   Connect, and no offline disconnect notifications.
+
+## v0.4.2 fixes (device feedback: "Approve karne par home par phuch jata hai")
+- Root cause: the v0.4.0 prompt told the model to press HOME and tap the
+  app icon (because `open` was unavailable on Android), so every task
+  started by leaving Freefall for the launcher.
+- New `open_app` executor verb launches apps by label/package via
+  PackageManager (exact/prefix/contains match); prompt now instructs
+  open_app first, HOME only for widgets/shortcuts or after open_app fails.
+- Press-home loop guard: a second consecutive `press home` is not
+  executed; the model is told to use open_app or tap what is visible.
+- Confirm dialog warns when the action is `press home`.
+- Live preview height 150dp -> 210dp for readability.
