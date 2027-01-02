@@ -1298,7 +1298,11 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             runCatching {
                 AlertDialog.Builder(this)
                     .setTitle("Ye action karun?")
-                    .setMessage("$line\n\nApprove = haan chalao. Deny = skip karo.")
+                    .setMessage(
+                        "$line" +
+                            (if (line == "press home") "\n\nYe phone ko Home screen par le jayega." else "") +
+                            "\n\nApprove = haan chalao. Deny = skip karo."
+                    )
                     .setPositiveButton("Approve") { _, _ ->
                         result.set(true)
                         latch.countDown()

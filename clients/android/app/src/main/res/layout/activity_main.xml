@@ -433,7 +433,7 @@
         <ImageView
             android:id="@+id/livePreview"
             android:layout_width="match_parent"
-            android:layout_height="150dp"
+            android:layout_height="210dp"
             android:layout_marginTop="8dp"
             android:background="@drawable/bg_card"
             android:scaleType="fitCenter"

@@ -85,6 +85,7 @@ class BrainLoop(
             var doneGuard = 0
             var lastLine: String? = null
             var dupStreak = 0
+            var homePressStreak = 0
             var prevLine: String? = null
             var prevHash = 0
 
@@ -188,10 +189,33 @@ class BrainLoop(
                     else -> {
                         val line = toLine(ans, action)
                         if (line == null) {
-                            history.append("\nStep $step: action '$action' valid nahi - tap/long_press/swipe/type/key/wait/done bhejo")
+                            history.append("\nStep $step: action '$action' valid nahi - tap/long_press/double_tap/swipe/scroll/type/key/open_app/wait/done/ask bhejo")
                             continue
                         }
                         onStep(step, line)
+
+                        // --- press-home loop guard: HOME dabana app
+                        //     kholne ka tareeka nahi hai (open_app hai).
+                        //     Ek baar HOME ke baad dobara HOME roko.
+                        if (line == "press home") {
+                            if (homePressStreak >= 1) {
+                                history.append(
+                                    "\nStep $step: press home pehle hi dabaya ja chuka hai - HOME home hi rehta hai, kaam aage nahi badhega. " +
+                                        "App kholne ke liye open_app bhejo (jaise {\"action\":\"open_app\",\"app\":\"Clock\"}), " +
+                                        "ya screen par jo dikh raha hai uska sahi icon/element tap karo",
+                                )
+                                log("⚠️ HOME loop roka gaya - open_app ya sahi tap try karo")
+                                SystemClock.sleep(settleMs)
+                                continue
+                            }
+                            homePressStreak++
+                        } else if (
+                            line.startsWith("click") || line.startsWith("drag") ||
+                            line.startsWith("double") || line.startsWith("type") ||
+                            line.startsWith("open_app")
+                        ) {
+                            homePressStreak = 0
+                        }
 
                         // --- optional per-action user confirmation gate ---
                         val confirm = confirmAction
@@ -280,10 +304,11 @@ Actions:
 - scroll: {"dir":"down"} scrolls the content down one screen
 - type: {"text":"..."} type text; the text field must already be tapped/focused first
 - key: {"key":"enter"} keys: enter, back, home, backspace, tab, space, up, down, left, right
+- open_app: {"app":"Clock"} naam se app kholti hai (jaise "YouTube", "Gallery", "Settings", "Camera", "Instagram")
 - wait: wait for loading
 - done: task fully complete (say what was done)
 - ask: you need information only the user knows (say = the question)
-Rules: ONE action per reply. "open" action mat bhejo - app kholne ke liye key home bhejo phir uska icon tap karo. Before typing, tap the field. Agar screen elements list mili hai to button/field ke coordinates wahi se lo (center point diya hai). History me likha hoga pichhla action ke baad screen badli ya nahi - dhyaan do. Never tap password fields, payment or send-money buttons; use ask instead. If the target is not visible, swipe or scroll to find it. If something is already done, verify on screen before saying done.
+Rules: ONE action per reply. App kholne ke liye open_app use karo (jaise {"action":"open_app","app":"Clock"}). HOME key sirf tab dabao jab sach me home-screen ki koi cheez (widget/shortcut) chahiye. Agar open_app fail ho jaye (app mili nahi) tabhi HOME dabakar icon dhoondho. Jo app abhi khuli dikh rahi hai usi ke hisaab se action lo - agar Freefall khula hai to samjho tum abhi target app me NAHI ho. Before typing, tap the field. Agar screen elements list mili hai to button/field ke coordinates wahi se lo (center point diya hai). History me likha hoga pichhla action ke baad screen badli ya nahi - dhyaan do. Never tap password fields, payment or send-money buttons; use ask instead. If the target is not visible, swipe or scroll to find it. If something is already done, verify on screen before saying done.
 """.trimIndent()
     }
 
@@ -326,6 +351,11 @@ Rules: ONE action per reply. "open" action mat bhejo - app kholne ke liye key ho
             "type" -> {
                 val text = answer.optString("text")
                 if (text.isEmpty()) null else "type \"${escapeQuotes(text)}\""
+            }
+            "open_app", "open" -> {
+                val app = answer.optString("app").trim()
+                    .ifEmpty { answer.optString("name").trim() }
+                if (app.isEmpty()) null else "open_app \"${escapeQuotes(app)}\""
             }
             "key" -> keyLine(answer.optString("key"))
             else -> null

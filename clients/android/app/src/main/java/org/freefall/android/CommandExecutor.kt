@@ -3,6 +3,7 @@ package org.freefall.android
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.util.Base64
@@ -37,7 +38,7 @@ class CommandExecutor(
         /** Verbs that post real input (gate's MUTATING set). */
         val MUTATING = setOf(
             "click", "double", "drag", "type", "press", "hold", "scroll",
-            "open", "copy", "el_press", "el_type", "el_focus", "focus",
+            "open", "open_app", "copy", "el_press", "el_type", "el_focus", "focus",
         )
 
         /** Draw verbs never post input; they acknowledge with overlay. */
@@ -166,7 +167,8 @@ class CommandExecutor(
                     if (mode != "dry-run") SystemClock.sleep(ms.coerceAtMost(10_000))
                     Outcome(cmdId, true, via = "noop")
                 }
-                "open" -> bad(cmdId, "bad_command: open is not available on Android; tap the app instead")
+                "open_app" -> openApp(cmdId, tokens)
+                "open" -> bad(cmdId, "bad_command: open_app <AppName> use karo (jaise open_app Clock)")
                 "copy" -> copy(cmdId, cmd)
                 "focus" -> {
                     // focus #N without a table cannot arrive (no ax.elements
@@ -177,6 +179,57 @@ class CommandExecutor(
             }
         } catch (e: Exception) {
             bad(cmdId, "bad_command: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * `open_app <AppName|package>`: launch an app by label (or package)
+     * instead of pressing Home and hunting for its icon — the hunt was
+     * the top device complaint ("Approve dabane par home par phuch
+     * jata hai"). Label match: exact, then prefix, then contains.
+     */
+    private fun openApp(cmdId: String, tokens: List<String>): Outcome {
+        val name = tokens.drop(1).joinToString(" ").trim()
+        if (name.isEmpty()) return bad(cmdId, "bad_command: open_app <AppName>")
+        val pm = context.packageManager
+        fun launch(pkg: String): Boolean {
+            val intent = pm.getLaunchIntentForPackage(pkg) ?: return false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return runCatching {
+                context.startActivity(intent)
+                SystemClock.sleep(500)
+            }.isSuccess
+        }
+        // Direct package name, e.g. com.google.android.deskclock
+        if (name.contains('.') && !name.contains(' ') && launch(name)) {
+            return Outcome(cmdId, true, via = "open_app")
+        }
+        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        val apps = runCatching { pm.queryIntentActivities(query, 0) }.getOrDefault(emptyList())
+        data class Cand(val pkg: String, val label: String)
+        val cands = apps.mapNotNull { ri ->
+            val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+            Cand(pkg, ri.loadLabel(pm).toString())
+        }
+        val q = name.lowercase()
+        val ranked = cands.mapNotNull { c ->
+            val l = c.label.lowercase()
+            val rank = when {
+                l == q -> 0
+                l.startsWith(q) -> 1
+                l.contains(q) -> 2
+                c.pkg.lowercase().contains(q) -> 3
+                else -> return@mapNotNull null
+            }
+            rank to c
+        }.sortedWith(compareBy<Pair<Int, Cand>>({ it.first }, { it.second.label.length }))
+        val best = ranked.firstOrNull()?.second
+            ?: return bad(cmdId, "app_not_found: '$name' naam ki app phone me nahi mili")
+        return if (launch(best.pkg)) {
+            Outcome(cmdId, true, via = "open_app")
+        } else {
+            bad(cmdId, "app_not_found: '${best.label}' khul nahi payi")
         }
     }
 
