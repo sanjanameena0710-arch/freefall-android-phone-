@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
     private lateinit var statusLog: TextView
     private lateinit var statusScroll: ScrollView
     private lateinit var advancedBrain: CheckBox
+    private lateinit var advancedFields: LinearLayout
 
     // ---- new UI --------------------------------------------------------------
     private lateinit var panelChat: View
@@ -301,6 +302,8 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         statusLog = findViewById(R.id.statusLog)
         statusScroll = findViewById(R.id.statusScroll)
         advancedBrain = findViewById(R.id.advancedBrain)
+        advancedFields = findViewById(R.id.advancedFields)
+        advancedBrain.isChecked = prefs.getBoolean("advanced_brain", false)
         brainRow = findViewById(R.id.brainRow)
 
         panelChat = findViewById(R.id.panelChat)
@@ -366,6 +369,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         checkResult = findViewById(R.id.checkResult)
         clearKeyButton = findViewById(R.id.clearKeyButton)
         privacyAck = findViewById(R.id.privacyAck)
+        privacyAck.isChecked = prefs.getBoolean("privacy_ack", false)
 
         clearHistoryButton = findViewById(R.id.clearHistoryButton)
         historyContainer = findViewById(R.id.historyContainer)
@@ -470,7 +474,18 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         }
         showKeyCheck.setOnCheckedChangeListener { _, checked -> toggleKeyVisibility(checked) }
 
-        advancedBrain.setOnCheckedChangeListener { _, _ -> applyAdvancedVisibility() }
+        advancedBrain.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("advanced_brain", checked).apply()
+            if (!checked && SessionManager.session != null) {
+                // Back to local mode: close the brain socket so it cannot
+                // keep failing/reconnecting behind the local provider flow.
+                SessionManager.disconnect("local mode wapas chalu")
+            }
+            applyAdvancedVisibility()
+        }
+        privacyAck.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("privacy_ack", checked).apply()
+        }
 
         // ---- navigation ----
         navHome.setOnClickListener { showPanel("home") }
@@ -576,6 +591,11 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             if (SessionManager.isConnected) {
                 SessionManager.disconnect()
             } else {
+                if (!advancedBrain.isChecked) {
+                    toast("Local mode me Connect ki jarurat nahi hai")
+                    notice("Ye Connect button sirf Advanced brain-server mode ke liye hai. Local AI ke liye upar provider card me key daal kar seedha task Send karo.")
+                    return@setOnClickListener
+                }
                 val selected = modes[modeSpinner.selectedItemPosition.coerceIn(0, modes.lastIndex)]
                 if (selected == "drive" && !driveConsent.isChecked) {
                     toast("Tick the Drive consent checkbox first")
@@ -641,6 +661,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         showPanel("home")
         refreshStatusDots()
         updateAgentUi()
+        log("Ready: ${currentProviderDef().label} / ${resolveModelNameSafe()} \u00b7 mode $localMode \u00b7 privacy ${if (privacyAck.isChecked) "tick hai" else "tick NAHI hai (Settings me tick karo)"} \u00b7 local mode me 'Not connected' normal hai")
     }
 
     override fun onResume() {
@@ -696,9 +717,16 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             val am = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
             val a11yOn = (am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
                 ?: emptyList()).any { it.resolveInfo.serviceInfo.packageName == packageName }
-            a11yButton.alpha = if (a11yOn) 1f else 0.55f
-            imeButton.alpha = if (FreefallIme.isOurImeEnabled(this)) 1f else 0.55f
-            captureButton.alpha = if (ScreenCaptureService.instance != null) 1f else 0.55f
+            // Action buttons stay fully opaque: dimming the very button
+            // you must tap (Start capture) looked like it was disabled.
+            // The ON/OFF chips and the capture button text carry state.
+            if (::captureButton.isInitialized) {
+                captureButton.text = if (ScreenCaptureService.instance != null) {
+                    getString(R.string.stop_capture)
+                } else {
+                    getString(R.string.start_capture)
+                }
+            }
             if (::chipCapture.isInitialized) {
                 val on = ScreenCaptureService.instance != null
                 chipCapture.text = if (on) "Capture ON" else "Capture OFF"
@@ -724,7 +752,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
     private fun applyAdvancedVisibility() {
         if (!::advancedBrain.isInitialized) return
         val adv = advancedBrain.isChecked
-        brainRow.visibility = if (adv) View.VISIBLE else View.GONE
+        if (::advancedFields.isInitialized) advancedFields.visibility = if (adv) View.VISIBLE else View.GONE
         providerCard.visibility = if (adv) View.GONE else View.VISIBLE
         driveConsent.visibility =
             if (adv && modes[modeSpinner.selectedItemPosition.coerceIn(0, modes.lastIndex)] == "drive") {
@@ -848,8 +876,15 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 )
-                lp.setMargins(0, dp(6), 0, dp(6))
-                lp.gravity = if (who == "user") Gravity.END else Gravity.START
+                // Side margins so bubbles never touch the screen edges
+                // (single-letter user bubbles were clipped at the right).
+                if (who == "user") {
+                    lp.gravity = Gravity.END
+                    lp.setMargins(dp(56), dp(6), dp(12), dp(6))
+                } else {
+                    lp.gravity = Gravity.START
+                    lp.setMargins(dp(12), dp(6), dp(56), dp(6))
+                }
                 tv.layoutParams = lp
                 chatContainer.addView(tv)
                 while (chatContainer.childCount > 250) chatContainer.removeViewAt(0)
@@ -1246,10 +1281,10 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         }
         if (b.isPaused()) {
             b.resume()
-            log("▶ Task wapas shuru (Resume)")
+            notice("▶ Task wapas shuru (Resume)")
         } else {
             b.pause()
-            log("⏸ Task pause hai — Resume dabane tak AI nahi chalega")
+            notice("⏸ Task pause hai — Resume dabane tak AI nahi chalega")
         }
         updateAgentUi()
     }
@@ -1310,6 +1345,13 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
 
     private fun onBrainFinished(status: String) {
         runningLocal = false
+        val finishMsg = when {
+            status.startsWith("done") -> "✅ Task ho gaya"
+            status == "stopped" -> "⏹ Task roka gaya"
+            status == "max" -> "⚠️ Steps khatam ho gaye \u2014 kaam adha reh sakta hai. Task box me likho kya bacha hai, phir Send dabao"
+            else -> "Task khatam ($status) \u2014 poori detail debug log me hai"
+        }
+        notice(finishMsg)
         synchronized(chatLock) {
             chats.firstOrNull { it.id == currentChatId }?.status = status
         }
@@ -1367,7 +1409,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         if (t.isEmpty()) return
         if (!advancedBrain.isChecked && !SessionManager.isConnected && runningLocal) {
             toast("Ek task chal raha hai — pehle Stop dabao")
-            log("Pichhla task abhi chal raha hai. Stop dabakar naya task bhejo")
+            notice("Pichhla task abhi chal raha hai. Stop dabakar naya task bhejo")
             return
         }
         addUserBubble(t)
@@ -1379,8 +1421,8 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             runBrain(t)
             return
         }
-        toast("Connect to the brain first")
-        log("Advanced mode hai: Settings me jaakar Connect karo, phir task bhejo")
+        toast("Advanced mode ON hai — pehle Settings check karo")
+        notice("Advanced (brain-server) mode ON hai, isliye local AI task nahi chalega. Local AI chahiye to Settings me 'Brain server use karna hai' wala tick HATA do. Brain-server hi chahiye to Settings me Connect dabao.")
     }
 
     private fun runBrain(task: String) {
@@ -1389,40 +1431,40 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         KeyVault.save(this, def.id, key)
         saveCustomPrefs()
 
+        if (!privacyAck.isChecked) {
+            toast("Pehle privacy wala tick-box tick karo")
+            notice("Privacy wala tick tick NAHI hai: task ke time screen ka screenshot ${def.label} ko jayega. Settings khul gaya hai \u2014 provider card me Privacy wala tick tick karke dobara Send dabao.")
+            showPanel("settings")
+            return
+        }
         if (def.id == "custom") {
             if (customBaseUrl.text.toString().trim().isEmpty()) {
                 toast("Pehle Base URL likho (Settings)")
-                log("Custom provider: Base URL khaali hai. Settings me jaise https://api.openrouter.ai/api/v1 likho")
+                notice("Custom provider: Base URL khaali hai. Settings me jaise https://api.openrouter.ai/api/v1 likho")
                 showPanel("settings")
                 return
             }
             if (customModel.text.toString().trim().isEmpty()) {
                 toast("Pehle model naam likho (Settings)")
-                log("Custom provider: model naam khaali hai (jaise deepseek/deepseek-chat)")
+                notice("Custom provider: model naam khaali hai (jaise deepseek/deepseek-chat)")
                 showPanel("settings")
                 return
             }
         } else if (key.isEmpty()) {
             toast("Pehle ${def.label} ki API key daalo")
-            log("Settings me ${def.label} ki API key daalo. ${def.hint}")
+            notice("Settings me ${def.label} ki API key daalo. ${def.hint}")
             showPanel("settings")
             return
         }
 
-        if (!privacyAck.isChecked) {
-            toast("Pehle privacy wala tick-box tick karo")
-            log("Privacy: task ke time screen ka screenshot ${def.label} ko jayega. Samajhkar Settings me privacy tick-box tick karo, tabhi task chalega")
-            showPanel("settings")
-            return
-        }
         if (ScreenCaptureService.instance == null) {
             toast("Pehle screen capture ON karo")
-            log("Settings me Start screen capture dabao aur permission OK karo — AI ko bina screen ke kaam nahi hoga")
+            notice("Screen capture OFF hai: Settings me Start screen capture dabao aur permission OK karo \u2014 AI ko bina screen ke kaam nahi hoga")
             showPanel("settings")
             return
         }
         if (FreefallAccessibilityService.instance == null) {
-            log("Warning: Accessibility service OFF hai - taps nahi chalenge. Settings me Accessibility settings button se ON karo")
+            notice("Warning: Accessibility service OFF hai - taps nahi chalenge. Settings me Accessibility settings button se ON karo")
         }
         val loop = brain
         if (loop == null) {
@@ -1680,6 +1722,8 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
 
     // log() is also called from socket/capture/brain threads: never touch
     // views off the main thread. Safe even if a view is not initialized yet.
+    /** Debug log only. Never creates a chat bubble (technical lines
+     *  like "disconnected: ..." flooded the Live timeline before). */
     private fun log(line: String) {
         if (::statusLog.isInitialized && ::statusScroll.isInitialized) {
             statusLog.post {
@@ -1689,6 +1733,11 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                 }
             }
         }
+    }
+
+    /** User-facing message: debug log AND a system bubble in the chat. */
+    private fun notice(line: String) {
+        log(line)
         bubble(line, "sys")
     }
 

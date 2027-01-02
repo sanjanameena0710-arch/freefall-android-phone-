@@ -103,3 +103,16 @@ Modes (Drive/Dry-Run/Guide/Background cards) · Settings (providers,
 behaviour, permissions, voice, advanced server mode, debug log).
 Every control is wired to a real feature; Background mode is labelled
 as Drive-equivalent because Android has a single screen.
+
+
+## v0.4.1 fixes (device feedback)
+- Advanced card: Connect button + URL/mode fields now only appear when the
+  Advanced tick is ON; unticking it closes the brain socket.
+- Debug log lines no longer become chat bubbles; user-facing messages go
+  through notice() (bubble + log), diagnostics stay in the debug log only.
+- Privacy tick is persisted across restarts and is checked before all
+  provider checks in runBrain.
+- Live top bar split into two rows (status chips / Pause-Stop-New chat) so
+  Stop is always visible; permission buttons no longer dimmed.
+- SessionManager: no more "disconnected: reconnecting" spam on first
+  Connect, and no offline disconnect notifications.
