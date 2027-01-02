@@ -96,6 +96,7 @@ class BrainLoop(
             var lastLine: String? = null
             var dupStreak = 0
             var homePressStreak = 0
+            var a11yOffStreak = 0
             var prevLine: String? = null
             var prevHash = 0
 
@@ -293,6 +294,16 @@ class BrainLoop(
                         executed++
                         val result = if (outcomeExec.ok) "ok" else "FAIL: ${outcomeExec.error}"
                         history.append("\nStep $step: $line -> $result")
+                        if (!outcomeExec.ok && outcomeExec.error?.contains("accessibility service is off") == true) {
+                            a11yOffStreak++
+                            if (a11yOffStreak >= 2) {
+                                outcome = "a11y_off"
+                                log("Accessibility band ho gaya lagta hai - tap nahi chal rahe. Live screen par Accessibility chip tap karke Settings me wapas ON karo, phir task dobara bhejo")
+                                return
+                            }
+                        } else {
+                            a11yOffStreak = 0
+                        }
                         log("Step $step: $line -> $result (AI ${decisionMs}ms)")
                         prevLine = line
                         prevHash = jpegHash

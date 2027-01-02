@@ -4,7 +4,7 @@
     <string name="a11y_label">Freefall accessibility</string>
     <string name="ime_label">Freefall keyboard</string>
 
-    <string name="version_label">Freefall v0.5.1</string>
+    <string name="version_label">Freefall v0.5.2</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_history">Chats</string>
     <string name="nav_new_chat">+ New chat</string>
@@ -75,4 +75,5 @@
     <string name="memory_hint">User ke baare me kuch likho (jaise: roz 5 baje ka alarm chahiye, Hindi me baat karo, YouTube pasand hai)</string>
     <string name="memory_save">Memory me save karo</string>
     <string name="memory_clear">Memory saaf karo</string>
+    <string name="battery_button">Battery se Freefall ko bahar rakho (accessibility band hone se roke)</string>
 </resources>
