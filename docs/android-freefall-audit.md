@@ -159,3 +159,17 @@ as Drive-equivalent because Android has a single screen.
   instead of blind taps.
 - ScreenCaptureService holds a PARTIAL_WAKE_LOCK (30 min timeout)
   while capturing so the CPU/display pipeline stays alive during tasks.
+
+## v0.5.2 fixes (device feedback: "Freefall se alag screen par Accessibility off ho jati hai")
+- Root cause is usually the OEM battery killer: when Freefall is
+  backgrounded the process is killed and the accessibility service is
+  unbound/disabled. Code-side mitigations:
+- Accessibility service clears its static instance on unbind/destroy,
+  is declared stopWithTask=false, and the status chip now reflects
+  enabled-AND-running instead of just the settings toggle.
+- New Settings button requests battery-optimization exemption
+  (ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS with fallback).
+- BrainLoop stops cleanly (outcome a11y_off) after 2 consecutive
+  "accessibility service is off" failures with a clear instruction,
+  instead of flailing; task-start warning now points at the chip and
+  the battery button.

@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
     private lateinit var clearKeyButton: Button
     private lateinit var privacyAck: CheckBox
     private lateinit var jarvisToggle: CheckBox
+    private lateinit var batteryButton: Button
     private lateinit var memorySummary: TextView
     private lateinit var memoryNoteInput: EditText
     private lateinit var memorySaveButton: Button
@@ -384,6 +385,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         memoryNoteInput = findViewById(R.id.memoryNoteInput)
         memorySaveButton = findViewById(R.id.memorySaveButton)
         memoryClearButton = findViewById(R.id.memoryClearButton)
+        batteryButton = findViewById(R.id.batteryButton)
 
         clearHistoryButton = findViewById(R.id.clearHistoryButton)
         historyContainer = findViewById(R.id.historyContainer)
@@ -658,6 +660,26 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         a11yButton.setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
+        batteryButton.setOnClickListener {
+            // OEM battery killers switch accessibility off when Freefall
+            // is backgrounded; excluding Freefall from battery
+            // optimisation (and allowing autostart) is the reliable cure.
+            val granted = runCatching {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName"),
+                    )
+                )
+                true
+            }.getOrDefault(false)
+            if (!granted) {
+                runCatching {
+                    startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }
+            log("Battery setting khula hai - Freefall ko 'No restrictions' / 'Don't optimize' par rakho, warna phone accessibility band kar deta hai")
+        }
         imeButton.setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
@@ -759,8 +781,12 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         runCatching {
             if (!::a11yButton.isInitialized) return
             val am = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
-            val a11yOn = (am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            val a11yEnabled = (am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
                 ?: emptyList()).any { it.resolveInfo.serviceInfo.packageName == packageName }
+            // Truthful state: enabled in Settings AND actually running.
+            // (OEM battery killers often leave it "enabled" but dead, or
+            // switch it off entirely when Freefall is backgrounded.)
+            val a11yOn = a11yEnabled && FreefallAccessibilityService.instance != null
             // Action buttons stay fully opaque: dimming the very button
             // you must tap (Start capture) looked like it was disabled.
             // The ON/OFF chips and the capture button text carry state.
@@ -1453,6 +1479,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             status == "max" -> "⚠️ Steps khatam ho gaye \u2014 kaam adha reh sakta hai. Task box me likho kya bacha hai, phir Send dabao"
             status == "screen_black" -> "📵 Screen kaali mili \u2014 phone so gaya tha ya capture atak gaya. Phone jagao (power button), capture ON rakho, phir task dobara bhejo"
             status == "capture_off" -> "📷 Screen capture band ho gaya tha \u2014 Start screen capture dabao (Home/Settings), permission OK karo, phir task dobara bhejo"
+            status == "a11y_off" -> "♿ Accessibility band ho gaya tha \u2014 chip tap karke wapas ON karo. Baar-baar band ho to Settings me Battery wala button dabao, phir task dobara bhejo"
             else -> "Task khatam ($status) \u2014 poori detail debug log me hai"
         }
         notice(finishMsg)
@@ -1575,7 +1602,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             return
         }
         if (FreefallAccessibilityService.instance == null) {
-            notice("Warning: Accessibility service OFF hai - taps nahi chalenge. Settings me Accessibility settings button se ON karo")
+            notice("Warning: Accessibility OFF hai — tap nahi chalenge (app kholna/batana chalega). Upar Accessibility chip tap karke ON karo, phir task bhejo. Baar-baar band ho to Settings me Battery wala button dabao")
         }
         val loop = brain
         if (loop == null) {

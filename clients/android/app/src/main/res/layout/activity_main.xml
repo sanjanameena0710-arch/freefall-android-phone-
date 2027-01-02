@@ -803,6 +803,18 @@
                     android:textAllCaps="false"
                     android:textColor="#F8FAFC" />
 
+                <Button
+                    android:id="@+id/batteryButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_button_neutral"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
+                    android:text="@string/battery_button"
+                    android:textAllCaps="false"
+                    android:textColor="#F8FAFC" />
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

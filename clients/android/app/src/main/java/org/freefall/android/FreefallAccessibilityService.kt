@@ -71,6 +71,16 @@ class FreefallAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        if (instance === this) instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
     // ---- gestures (screen px) ------------------------------------------------
 
     private fun dispatch(path: Path, durationMs: Long, callback: ((Boolean) -> Unit)? = null): Boolean {
