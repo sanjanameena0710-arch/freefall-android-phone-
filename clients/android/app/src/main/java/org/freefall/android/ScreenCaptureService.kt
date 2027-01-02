@@ -48,9 +48,15 @@ class ScreenCaptureService : Service() {
     /** Last encoded frame's pixels, for on-demand re-sends on an idle screen. */
     private var lastBitmap: Bitmap? = null
 
-    /** Last encoded JPEG bytes: the local Gemini brain reads these. */
+    /** Last encoded JPEG bytes: the local brain reads these. */
     @Volatile
     var lastJpeg: ByteArray? = null
+        private set
+
+    /** Wall-clock ms of the last encode. The brain loop waits for this
+     *  to move before trusting a frame as fresh. */
+    @Volatile
+    var lastJpegAtMs: Long = 0L
         private set
     private var lastSendMs = 0L
 
@@ -206,6 +212,7 @@ class ScreenCaptureService : Service() {
         val captured = SessionManager.clock.seconds()
         val bytes = out.toByteArray()
         lastJpeg = bytes
+        lastJpegAtMs = System.currentTimeMillis()
         SessionManager.onFrame(bytes, outW, outH, captured)
     }
 

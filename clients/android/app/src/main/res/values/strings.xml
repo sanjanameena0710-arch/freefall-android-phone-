@@ -4,7 +4,7 @@
     <string name="a11y_label">Freefall accessibility</string>
     <string name="ime_label">Freefall keyboard</string>
 
-    <string name="version_label">Freefall v0.3.0</string>
+    <string name="version_label">Freefall v0.4.0</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_history">Chats</string>
     <string name="nav_new_chat">+ New chat</string>
@@ -45,6 +45,23 @@
     <string name="clear_history">Saari history delete karo</string>
 
     <string name="debug_label">Debug log</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_live">Live</string>
+    <string name="nav_modes">Modes</string>
+    <string name="home_what">Kya karwana hai?</string>
+    <string name="home_try">Try karo:</string>
+    <string name="home_quick">Quick actions</string>
+    <string name="mode_badlo">Mode badlo</string>
+    <string name="settings_kholo">Settings kholo</string>
+    <string name="modes_title">Modes</string>
+    <string name="modes_hint">Mode agle task se lagu hoga. Drive = asal control, Dry-Run = sirf preview, Guide = sirf ishara, Background = Android ki seemaon ke karan Drive jaisa hi.</string>
+    <string name="behaviour_section">Agent behaviour</string>
+    <string name="max_steps_label">Ek task me zyada se zyada steps</string>
+    <string name="settle_label">Har action ke baad rukna (screen settle hone ke liye)</string>
+    <string name="confirm_each">Har action se pehle mujhse confirm lo (safe mode)</string>
+    <string name="show_key">Key dikhao</string>
+    <string name="history_search_hint">History me dhundo… (task ke shabdon se)</string>
+    <string name="live_idle">Live: abhi koi task nahi chal raha</string>
     <string name="status_idle">Not connected.</string>
     <string name="mode">Mode</string>
     <string name="task_hint">Type a task</string>

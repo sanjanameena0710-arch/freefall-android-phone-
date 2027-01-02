@@ -39,6 +39,10 @@ interface AiProvider {
         log: (String) -> Unit,
     ): JSONObject?
 
+    /** HTTP status of the most recent call (-1 = network error). The
+     *  brain loop reads this after a null answer to decide retries. */
+    var lastHttpCode: Int
+
     /** Tiny test call behind the "API check" button. */
     fun ping(apiKey: String, baseUrl: String, model: String, log: (String) -> Unit): Boolean
 }
@@ -93,17 +97,45 @@ private object AiHttp {
         .build()
 
     val JSON = "application/json".toMediaType()
+
+    @Volatile
+    var sharedLastCode: Int = -1
+
+    private val activeCalls = java.util.Collections.synchronizedSet(mutableSetOf<okhttp3.Call>())
+
+    /** Cancel every in-flight provider call (Stop button must be instant). */
+    fun cancelActive() {
+        val copy = synchronized(activeCalls) { activeCalls.toList() }
+        copy.forEach { runCatching { it.cancel() } }
+    }
+
+    fun track(call: okhttp3.Call) {
+        activeCalls.add(call)
+    }
+
+    fun untrack(call: okhttp3.Call) {
+        activeCalls.remove(call)
+    }
 }
 
 /** One HTTP call. Returns code to body, or null after logging the failure. */
 private fun call(req: Request, label: String, log: (String) -> Unit): Pair<Int, String>? {
+    val c = AiHttp.client.newCall(req)
+    AiHttp.track(c)
     return try {
-        AiHttp.client.newCall(req).execute().use { resp ->
+        c.execute().use { resp ->
+            AiHttp.sharedLastCode = resp.code
             resp.code to (resp.body?.string() ?: "")
         }
     } catch (e: Exception) {
-        log("$label call fail: ${e.message ?: e.javaClass.simpleName} - internet ON hai? key/base URL sahi hai?")
+        AiHttp.sharedLastCode = -1
+        // A cancelled call throws because the user pressed Stop: stay quiet.
+        if (!c.isCanceled()) {
+            log("$label call fail: ${e.message ?: e.javaClass.simpleName} - internet ON hai? key/base URL sahi hai?")
+        }
         null
+    } finally {
+        AiHttp.untrack(c)
     }
 }
 
@@ -152,6 +184,9 @@ private fun normalizeBase(raw: String): String {
 object GeminiProvider : AiProvider {
     override val id = "gemini"
     override val label = "Gemini"
+    override var lastHttpCode: Int
+        get() = AiHttp.sharedLastCode
+        set(value) { AiHttp.sharedLastCode = value }
 
     override fun ask(
         apiKey: String, baseUrl: String, model: String,
@@ -277,6 +312,9 @@ private fun openAiPing(
 object OpenAiProvider : AiProvider {
     override val id = "openai"
     override val label = "OpenAI"
+    override var lastHttpCode: Int
+        get() = AiHttp.sharedLastCode
+        set(value) { AiHttp.sharedLastCode = value }
 
     override fun ask(
         apiKey: String, baseUrl: String, model: String,
@@ -297,6 +335,9 @@ object OpenAiProvider : AiProvider {
 object CustomProvider : AiProvider {
     override val id = "custom"
     override val label = "Custom"
+    override var lastHttpCode: Int
+        get() = AiHttp.sharedLastCode
+        set(value) { AiHttp.sharedLastCode = value }
 
     override fun ask(
         apiKey: String, baseUrl: String, model: String,
@@ -349,6 +390,9 @@ object CustomProvider : AiProvider {
 object AnthropicProvider : AiProvider {
     override val id = "anthropic"
     override val label = "Claude"
+    override var lastHttpCode: Int
+        get() = AiHttp.sharedLastCode
+        set(value) { AiHttp.sharedLastCode = value }
 
     private fun builder(url: String, apiKey: String, body: JSONObject): Request.Builder =
         Request.Builder()

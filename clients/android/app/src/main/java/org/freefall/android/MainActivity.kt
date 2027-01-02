@@ -1,15 +1,21 @@
 package org.freefall.android
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -21,6 +27,8 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.text.InputType
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -34,7 +42,11 @@ import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
+import android.text.Editable
+import android.text.TextWatcher
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.Executors
 
 /**
@@ -73,9 +85,49 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
     private lateinit var panelChat: View
     private lateinit var panelSettings: View
     private lateinit var panelHistory: View
-    private lateinit var settingsButton: Button
-    private lateinit var historyButton: Button
     private lateinit var newChatButton: Button
+    private lateinit var panelHome: View
+    private lateinit var panelModes: View
+    private lateinit var navHome: Button
+    private lateinit var navLive: Button
+    private lateinit var navHistory: Button
+    private lateinit var navModes: Button
+    private lateinit var navSettings: Button
+    private lateinit var homeOrb: TextView
+    private lateinit var homeAgentStatus: TextView
+    private lateinit var homeProviderInfo: TextView
+    private lateinit var homeInput: EditText
+    private lateinit var homeTalkButton: Button
+    private lateinit var homeSendButton: Button
+    private lateinit var sugg1: TextView
+    private lateinit var sugg2: TextView
+    private lateinit var sugg3: TextView
+    private lateinit var homeCaptureButton: Button
+    private lateinit var homeStopButton: Button
+    private lateinit var homeModesButton: Button
+    private lateinit var homeSettingsButton: Button
+    private lateinit var homeModeInfo: TextView
+    private lateinit var homeScreenInfo: TextView
+    private lateinit var pauseButton: Button
+    private lateinit var liveStatusText: TextView
+    private lateinit var liveTimer: TextView
+    private lateinit var liveStepText: TextView
+    private lateinit var livePreview: ImageView
+    private lateinit var listeningText: TextView
+    private lateinit var showKeyCheck: CheckBox
+    private lateinit var maxStepsSpinner: Spinner
+    private lateinit var settleSpinner: Spinner
+    private lateinit var confirmEachCheck: CheckBox
+    private lateinit var screenInfoText: TextView
+    private lateinit var historySearch: EditText
+    private lateinit var modeCardDrive: View
+    private lateinit var modeCardDryRun: View
+    private lateinit var modeCardGuide: View
+    private lateinit var modeCardBackground: View
+    private lateinit var modeStateDrive: TextView
+    private lateinit var modeStateDryRun: TextView
+    private lateinit var modeStateGuide: TextView
+    private lateinit var modeStateBackground: TextView
     private lateinit var chipCapture: TextView
     private lateinit var chipA11y: TextView
     private lateinit var chatContainer: LinearLayout
@@ -107,6 +159,35 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
     private var backArmedAt = 0L
     private var brain: BrainLoop? = null
 
+    private var loopStartedAt: Long = 0L
+    @Volatile private var lastStepText: String = ""
+    @Volatile private var localMode: String = "drive"
+    private var currentPanel: String = "home"
+    private var historyQuery: String = ""
+    private var orbAnimator: ObjectAnimator? = null
+    private var lastPreviewBmp: Bitmap? = null
+    private var tickerCount: Int = 0
+    private var tickerActive: Boolean = false
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!runningLocal) {
+                tickerActive = false
+                return
+            }
+            runCatching {
+                val sec = (System.currentTimeMillis() - loopStartedAt) / 1000
+                if (::liveTimer.isInitialized) {
+                    liveTimer.text = String.format(Locale.ENGLISH, "%d:%02d", sec / 60, sec % 60)
+                }
+                if (::liveStepText.isInitialized) liveStepText.text = lastStepText
+                tickerCount++
+                if (tickerCount % 2 == 0) refreshPreview()
+            }
+            uiHandler.postDelayed(this, 1000)
+        }
+    }
+
     @Volatile
     private var runningLocal = false
 
@@ -128,6 +209,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         val created: Long,
         var provider: String,
         var model: String,
+        var status: String = "",
     ) {
         val messages = mutableListOf<ChatMsg>()
     }
@@ -224,9 +306,49 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         panelChat = findViewById(R.id.panelChat)
         panelSettings = findViewById(R.id.panelSettings)
         panelHistory = findViewById(R.id.panelHistory)
-        settingsButton = findViewById(R.id.settingsButton)
-        historyButton = findViewById(R.id.historyButton)
         newChatButton = findViewById(R.id.newChatButton)
+        panelHome = findViewById(R.id.panelHome)
+        panelModes = findViewById(R.id.panelModes)
+        navHome = findViewById(R.id.navHome)
+        navLive = findViewById(R.id.navLive)
+        navHistory = findViewById(R.id.navHistory)
+        navModes = findViewById(R.id.navModes)
+        navSettings = findViewById(R.id.navSettings)
+        homeOrb = findViewById(R.id.homeOrb)
+        homeAgentStatus = findViewById(R.id.homeAgentStatus)
+        homeProviderInfo = findViewById(R.id.homeProviderInfo)
+        homeInput = findViewById(R.id.homeInput)
+        homeTalkButton = findViewById(R.id.homeTalkButton)
+        homeSendButton = findViewById(R.id.homeSendButton)
+        sugg1 = findViewById(R.id.sugg1)
+        sugg2 = findViewById(R.id.sugg2)
+        sugg3 = findViewById(R.id.sugg3)
+        homeCaptureButton = findViewById(R.id.homeCaptureButton)
+        homeStopButton = findViewById(R.id.homeStopButton)
+        homeModesButton = findViewById(R.id.homeModesButton)
+        homeSettingsButton = findViewById(R.id.homeSettingsButton)
+        homeModeInfo = findViewById(R.id.homeModeInfo)
+        homeScreenInfo = findViewById(R.id.homeScreenInfo)
+        pauseButton = findViewById(R.id.pauseButton)
+        liveStatusText = findViewById(R.id.liveStatusText)
+        liveTimer = findViewById(R.id.liveTimer)
+        liveStepText = findViewById(R.id.liveStepText)
+        livePreview = findViewById(R.id.livePreview)
+        listeningText = findViewById(R.id.listeningText)
+        showKeyCheck = findViewById(R.id.showKeyCheck)
+        maxStepsSpinner = findViewById(R.id.maxStepsSpinner)
+        settleSpinner = findViewById(R.id.settleSpinner)
+        confirmEachCheck = findViewById(R.id.confirmEachCheck)
+        screenInfoText = findViewById(R.id.screenInfoText)
+        historySearch = findViewById(R.id.historySearch)
+        modeCardDrive = findViewById(R.id.modeCardDrive)
+        modeCardDryRun = findViewById(R.id.modeCardDryRun)
+        modeCardGuide = findViewById(R.id.modeCardGuide)
+        modeCardBackground = findViewById(R.id.modeCardBackground)
+        modeStateDrive = findViewById(R.id.modeStateDrive)
+        modeStateDryRun = findViewById(R.id.modeStateDryRun)
+        modeStateGuide = findViewById(R.id.modeStateGuide)
+        modeStateBackground = findViewById(R.id.modeStateBackground)
         chipCapture = findViewById(R.id.chipCapture)
         chipA11y = findViewById(R.id.chipA11y)
         chatContainer = findViewById(R.id.chatContainer)
@@ -308,11 +430,86 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             log("Saved API key (is provider ki) is phone se delete kar di gayi")
         }
 
+        // ---- agent behaviour (steps / settle / confirm / show-key) ----
+        maxStepsSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item,
+            listOf("10 steps", "20 steps", "30 steps", "50 steps"),
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        settleSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item,
+            listOf("0.5 second", "0.9 second", "1.5 second"),
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        maxStepsSpinner.setSelection(
+            when (prefs.getInt("max_steps", 30)) { 10 -> 0; 20 -> 1; 50 -> 3; else -> 2 },
+        )
+        settleSpinner.setSelection(
+            when (prefs.getInt("settle_ms", 900)) { 500 -> 0; 1500 -> 2; else -> 1 },
+        )
+        maxStepsSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val v = listOf(10, 20, 30, 50)[position.coerceIn(0, 3)]
+                prefs.edit().putInt("max_steps", v).apply()
+                this@MainActivity.brain?.maxSteps = v
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+        }
+        settleSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val v = listOf(500, 900, 1500)[position.coerceIn(0, 2)]
+                prefs.edit().putInt("settle_ms", v).apply()
+                this@MainActivity.brain?.settleMs = v.toLong()
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+        }
+        confirmEachCheck.isChecked = prefs.getBoolean("confirm_each", false)
+        confirmEachCheck.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("confirm_each", checked).apply()
+            if (checked) {
+                log("Safe mode ON: ab har action se pehle tumhara Approve/Deny aayega")
+            }
+        }
+        showKeyCheck.setOnCheckedChangeListener { _, checked -> toggleKeyVisibility(checked) }
+
         advancedBrain.setOnCheckedChangeListener { _, _ -> applyAdvancedVisibility() }
 
         // ---- navigation ----
-        settingsButton.setOnClickListener { showPanel("settings") }
-        historyButton.setOnClickListener { showPanel("history") }
+        navHome.setOnClickListener { showPanel("home") }
+        navLive.setOnClickListener { showPanel("live") }
+        navHistory.setOnClickListener { showPanel("history") }
+        navModes.setOnClickListener { showPanel("modes") }
+        navSettings.setOnClickListener { showPanel("settings") }
+        homeSendButton.setOnClickListener {
+            val text = homeInput.text.toString().trim()
+            if (text.isNotEmpty()) {
+                homeInput.text.clear()
+                showPanel("live")
+                sendTask(text, spoken = false)
+            }
+        }
+        homeTalkButton.setOnClickListener {
+            if (advancedBrain.isChecked) {
+                showPanel("live")
+                toast("Advanced mode me Live panel se Hold to talk dabao")
+            } else {
+                showPanel("live")
+                startTalking()
+            }
+        }
+        sugg1.setOnClickListener { homeInput.setText("YouTube kholo aur gana chalao") }
+        sugg2.setOnClickListener { homeInput.setText("Gallery me aakhri photo dikhao") }
+        sugg3.setOnClickListener { homeInput.setText("Chrome kholo aur news padho") }
+        homeCaptureButton.setOnClickListener { toggleCapture() }
+        homeStopButton.setOnClickListener { stopAll() }
+        homeModesButton.setOnClickListener { showPanel("modes") }
+        homeSettingsButton.setOnClickListener { showPanel("settings") }
+        homeModeInfo.setOnClickListener { showPanel("modes") }
+        pauseButton.setOnClickListener { togglePause() }
+        localMode = prefs.getString("local_mode", "drive") ?: "drive"
+        modeCardDrive.setOnClickListener { setLocalMode("drive") }
+        modeCardDryRun.setOnClickListener { setLocalMode("dry-run") }
+        modeCardGuide.setOnClickListener { setLocalMode("guide") }
+        modeCardBackground.setOnClickListener { setLocalMode("background") }
+        refreshModeCards()
         newChatButton.setOnClickListener { startNewChat() }
         chipCapture.setOnClickListener { showPanel("settings") }
         chipA11y.setOnClickListener { showPanel("settings") }
@@ -325,6 +522,15 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             refreshHistory()
             showPanel("chat")
         }
+
+        historySearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                historyQuery = s?.toString()?.trim()?.lowercase() ?: ""
+                refreshHistory()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
 
         SessionManager.listener = this
         FreefallAccessibilityService.instance?.listener = this
@@ -347,10 +553,21 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                 geometry,
                 frameJpeg = { ScreenCaptureService.instance?.lastJpeg },
                 foregroundPackage = { FreefallAccessibilityService.instance?.frontmostPackage },
+                a11yContext = { buildA11yContext(geometry) },
+                refreshGeometry = { refreshGeometryNow() },
                 log = { line -> log(line) },
                 onSay = { say -> addAiBubble(say) },
-                onFinished = { runningLocal = false },
+                onFinished = { status -> onBrainFinished(status) },
+                onStep = { step, line -> lastStepText = "Step $step: $line" },
+                confirmAction = { line ->
+                    if (confirmEachCheck.isInitialized && confirmEachCheck.isChecked) {
+                        confirmActionDialog(line)
+                    } else {
+                        true
+                    }
+                },
             )
+            applyBehaviourPrefs()
         } catch (e: Exception) {
             log("setup kharab hua: ${e.message ?: e.javaClass.simpleName}")
         }
@@ -381,16 +598,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
         }
 
-        captureButton.setOnClickListener {
-            if (ScreenCaptureService.instance != null) {
-                ScreenCaptureService.stop(this)
-                captureButton.text = getString(R.string.start_capture)
-                refreshStatusDots()
-            } else {
-                val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                projectionLauncher.launch(mpm.createScreenCaptureIntent())
-            }
-        }
+        captureButton.setOnClickListener { toggleCapture() }
 
         a11yButton.setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -412,10 +620,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             true
         }
 
-        stopButton.setOnClickListener {
-            brain?.stop()
-            if (SessionManager.isConnected) SessionManager.sendNackEscape()
-        }
+        stopButton.setOnClickListener { stopAll() }
 
         sendButton.setOnClickListener {
             val text = taskInput.text.toString().trim()
@@ -433,8 +638,9 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         } else {
             startNewChat()
         }
-        showPanel("chat")
+        showPanel("home")
         refreshStatusDots()
+        updateAgentUi()
     }
 
     override fun onResume() {
@@ -465,14 +671,23 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
 
     private fun showPanel(name: String) {
         if (!::panelChat.isInitialized) return
-        panelChat.visibility = if (name == "chat") View.VISIBLE else View.GONE
-        panelSettings.visibility = if (name == "settings") View.VISIBLE else View.GONE
-        panelHistory.visibility = if (name == "history") View.VISIBLE else View.GONE
+        val canon = if (name == "chat") "live" else name
+        currentPanel = canon
+        panelHome.visibility = if (canon == "home") View.VISIBLE else View.GONE
+        panelChat.visibility = if (canon == "live") View.VISIBLE else View.GONE
+        panelSettings.visibility = if (canon == "settings") View.VISIBLE else View.GONE
+        panelHistory.visibility = if (canon == "history") View.VISIBLE else View.GONE
+        panelModes.visibility = if (canon == "modes") View.VISIBLE else View.GONE
         runCatching {
-            settingsButton.alpha = if (name == "settings") 1f else 0.65f
-            historyButton.alpha = if (name == "history") 1f else 0.65f
+            fun navColor(active: Boolean) = Color.parseColor(if (active) "#60A5FA" else "#94A3B8")
+            navHome.setTextColor(navColor(canon == "home"))
+            navLive.setTextColor(navColor(canon == "live"))
+            navHistory.setTextColor(navColor(canon == "history"))
+            navModes.setTextColor(navColor(canon == "modes"))
+            navSettings.setTextColor(navColor(canon == "settings"))
         }
-        if (name == "history") refreshHistory()
+        if (canon == "history") refreshHistory()
+        updateAgentUi()
     }
 
     private fun refreshStatusDots() {
@@ -493,6 +708,15 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                 chipA11y.text = if (a11yOn) "Accessibility ON" else "Accessibility OFF"
                 chipA11y.setTextColor(Color.parseColor(if (a11yOn) "#4ADE80" else "#F87171"))
             }
+            if (::homeCaptureButton.isInitialized) {
+                homeCaptureButton.text = if (ScreenCaptureService.instance != null) {
+                    getString(R.string.stop_capture)
+                } else {
+                    getString(R.string.start_capture)
+                }
+            }
+            if (::homeScreenInfo.isInitialized) homeScreenInfo.text = screenInfoString()
+            if (::screenInfoText.isInitialized) screenInfoText.text = screenInfoString()
         }
     }
 
@@ -684,6 +908,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                     created = o.optLong("created", o.optLong("id", 0L)),
                     provider = o.optString("provider", "gemini"),
                     model = o.optString("model", ""),
+                    status = o.optString("status", ""),
                 )
                 val msgs = o.optJSONArray("messages")
                 if (msgs != null) {
@@ -731,6 +956,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                                 .put("created", s.created)
                                 .put("provider", s.provider)
                                 .put("model", s.model)
+                                .put("status", s.status)
                                 .put("messages", msgs),
                         )
                     }
@@ -784,8 +1010,12 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             runCatching {
                 historyContainer.removeAllViews()
                 val list = synchronized(chatLock) {
-                    chats.filter { it.messages.any { m -> m.who == "user" } }
-                        .sortedByDescending { it.created }
+                    val base = chats.filter { it.messages.any { m -> m.who == "user" } }
+                    val filtered = if (historyQuery.isEmpty()) base else base.filter { s ->
+                        s.title.lowercase().contains(historyQuery) ||
+                            s.messages.any { it.text.lowercase().contains(historyQuery) }
+                    }
+                    filtered.sortedByDescending { it.created }
                 }
                 if (list.isEmpty()) {
                     val tv = TextView(this)
@@ -810,7 +1040,16 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                         layoutParams = lp
                     }
                     val title = TextView(this).apply {
-                        text = "${s.title}\n${fmt.format(Date(s.created))} • ${s.provider} • ${s.messages.size} messages"
+                        val st = when (s.status) {
+                            "done" -> "✅ Ho gaya"
+                            "failed" -> "❌ Fail hua"
+                            "stopped" -> "⏹ Roka gaya"
+                            "running" -> "▶ Chal raha hai"
+                            "ask" -> "💬 Jawab chahiye"
+                            "max" -> "⏸ Adhoora (steps khatam)"
+                            else -> "Chat"
+                        }
+                        text = "${s.title} • $st\n${fmt.format(Date(s.created))} • ${s.provider} • ${s.messages.size} messages"
                         setTextColor(Color.parseColor("#F8FAFC"))
                         textSize = 13f
                         val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -823,12 +1062,301 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                         setTextColor(Color.parseColor("#FCA5A5"))
                         setOnClickListener { deleteChat(s.id) }
                     }
+                    val retry = Button(this).apply {
+                        text = "Retry"
+                        setAllCaps(false)
+                        textSize = 11f
+                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_button_neutral)
+                        setTextColor(Color.parseColor("#93C5FD"))
+                        setOnClickListener {
+                            val lastUser = synchronized(chatLock) {
+                                chats.firstOrNull { it.id == s.id }?.messages?.lastOrNull { it.who == "user" }?.text
+                            }
+                            openChat(s.id)
+                            if (lastUser.isNullOrBlank()) {
+                                bubble("Is chat me retry ke liye koi task text nahi mila", "sys")
+                            } else {
+                                sendTask(lastUser, spoken = false)
+                            }
+                        }
+                    }
                     row.addView(title)
+                    row.addView(retry)
                     row.addView(del)
                     row.setOnClickListener { openChat(s.id) }
                     historyContainer.addView(row)
                 }
             }
+        }
+    }
+
+    // ---- v0.4 engine helpers ---------------------------------------------------
+
+    /** Accessibility element list for the prompt: role + label + centre
+     *  coordinates (0..1000), so the model taps real elements, not guesses. */
+    private fun buildA11yContext(geometry: FrameGeometry): String {
+        return runCatching {
+            val svc = FreefallAccessibilityService.instance ?: return@runCatching ""
+            val fw = geometry.frameW.takeIf { it > 0 } ?: return@runCatching ""
+            val fh = geometry.frameH.takeIf { it > 0 } ?: return@runCatching ""
+            val els = svc.queryElements(fw, fh, geometry.screenW.takeIf { it > 0 } ?: fw)
+            val interesting = setOf("button", "field", "checkbox", "switch", "radio", "tab", "image")
+            val lines = els.filter { e ->
+                val role = e["role"]?.toString() ?: ""
+                val title = (e["title"] ?: e["label"] ?: e["value"])?.toString() ?: ""
+                role in interesting && title.isNotBlank()
+            }.take(35).map { e ->
+                val cx = (((e["x"] as? Number)?.toInt() ?: 0) +
+                    ((e["w"] as? Number)?.toInt() ?: 0) / 2) * 1000 / fw
+                val cy = (((e["y"] as? Number)?.toInt() ?: 0) +
+                    ((e["h"] as? Number)?.toInt() ?: 0) / 2) * 1000 / fh
+                val role = e["role"]?.toString() ?: "el"
+                val title = (e["title"] ?: e["label"] ?: e["value"])?.toString()
+                    ?.replace("\"", "'")?.replace("\n", " ") ?: ""
+                val extra = e["value"]?.toString()
+                    ?.let { " text='" + it.replace("'", "") + "'" } ?: ""
+                "- $role \"$title\" @ (${cx.coerceIn(0, 1000)},${cy.coerceIn(0, 1000)})$extra"
+            }
+            if (lines.isEmpty()) "" else "Screen elements (accessibility se, center 0..1000):\n" + lines.joinToString("\n")
+        }.getOrDefault("")
+    }
+
+    private fun refreshGeometryNow() {
+        runCatching {
+            val dm = resources.displayMetrics
+            SessionManager.geometry.updateScreen(dm.widthPixels, dm.heightPixels, dm.density)
+        }
+    }
+
+    private fun screenInfoString(): String {
+        val dm = resources.displayMetrics
+        val g = SessionManager.geometry
+        val frame = if (g.frameW > 0) "${g.frameW}×${g.frameH}" else "frame nahi mila (capture ON karo)"
+        return "Screen: ${dm.widthPixels}×${dm.heightPixels} • density ${dm.density} • Frame: $frame"
+    }
+
+    private fun updateAgentUi() {
+        runCatching {
+            val prov = currentProviderDef()
+            val model = resolveModelNameSafe()
+            val captureOn = ScreenCaptureService.instance != null
+            val pausedNow = brain?.isPaused() == true
+            val state = when {
+                runningLocal && pausedNow -> "Paused"
+                runningLocal -> "Working…"
+                SessionManager.isConnected -> "Online (brain server)"
+                else -> "Idle"
+            }
+            if (::homeAgentStatus.isInitialized) {
+                homeAgentStatus.text = "$state • ${prov.label} • Capture ${if (captureOn) "ON" else "OFF"}"
+            }
+            if (::homeProviderInfo.isInitialized) {
+                homeProviderInfo.text = "${prov.label} • $model • Mode: ${localModeLabel()}"
+            }
+            if (::homeModeInfo.isInitialized) {
+                homeModeInfo.text = "Mode: ${localModeLabel()} — badalne ke liye tap karo"
+            }
+            if (::liveStatusText.isInitialized) {
+                liveStatusText.text = when {
+                    runningLocal && pausedNow -> "⏸ Live paused hai (Resume dabao)"
+                    runningLocal -> "▶ Live chal raha hai"
+                    SessionManager.isConnected -> "Live: brain server connected hai"
+                    else -> getString(R.string.live_idle)
+                }
+            }
+            if (::pauseButton.isInitialized) {
+                pauseButton.text = if (pausedNow) "Resume" else "Pause"
+            }
+            if (::livePreview.isInitialized) {
+                livePreview.visibility = if (captureOn) View.VISIBLE else View.GONE
+            }
+        }
+    }
+
+    private fun effectiveExecMode(): String = if (localMode == "background") "drive" else localMode
+
+    private fun localModeLabel(): String = when (localMode) {
+        "dry-run" -> "Dry-Run"
+        "guide" -> "Guide"
+        "background" -> "Background (Drive jaisa)"
+        else -> "Drive"
+    }
+
+    private fun setModeCard(card: View, state: TextView, on: Boolean) {
+        card.background = ContextCompat.getDrawable(
+            this, if (on) R.drawable.bg_mode_selected else R.drawable.bg_card,
+        )
+        state.text = if (on) "Abhi chalu hai ✅" else "Tap karke chalu karo"
+        state.setTextColor(Color.parseColor(if (on) "#4ADE80" else "#94A3B8"))
+    }
+
+    private fun refreshModeCards() {
+        runCatching {
+            if (!::modeCardDrive.isInitialized) return
+            setModeCard(modeCardDrive, modeStateDrive, localMode == "drive")
+            setModeCard(modeCardDryRun, modeStateDryRun, localMode == "dry-run")
+            setModeCard(modeCardGuide, modeStateGuide, localMode == "guide")
+            setModeCard(modeCardBackground, modeStateBackground, localMode == "background")
+        }
+    }
+
+    private fun setLocalMode(mode: String) {
+        localMode = mode
+        prefs.edit().putString("local_mode", mode).apply()
+        val idx = when (effectiveExecMode()) {
+            "dry-run" -> 0
+            "guide" -> 2
+            else -> 1
+        }
+        runCatching { if (::modeSpinner.isInitialized) modeSpinner.setSelection(idx) }
+        SessionManager.mode = effectiveExecMode()
+        refreshModeCards()
+        updateAgentUi()
+        toast("Mode: ${localModeLabel()} — agle task se lagu hoga")
+        log("Mode badla: ${localModeLabel()} (agle task se lagu hoga)")
+    }
+
+    private fun toggleCapture() {
+        if (ScreenCaptureService.instance != null) {
+            ScreenCaptureService.stop(this)
+            if (::captureButton.isInitialized) captureButton.text = getString(R.string.start_capture)
+            log("Screen capture band kar diya")
+        } else {
+            val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            projectionLauncher.launch(mpm.createScreenCaptureIntent())
+        }
+        refreshStatusDots()
+        updateAgentUi()
+    }
+
+    private fun stopAll() {
+        brain?.stop()
+        runCatching { speech?.destroy() }
+        speech = null
+        runCatching { if (::listeningText.isInitialized) listeningText.visibility = View.GONE }
+        if (SessionManager.isConnected) SessionManager.sendNackEscape()
+        updateAgentUi()
+    }
+
+    private fun togglePause() {
+        val b = brain ?: return
+        if (!runningLocal) {
+            toast("Abhi koi task nahi chal raha")
+            return
+        }
+        if (b.isPaused()) {
+            b.resume()
+            log("▶ Task wapas shuru (Resume)")
+        } else {
+            b.pause()
+            log("⏸ Task pause hai — Resume dabane tak AI nahi chalega")
+        }
+        updateAgentUi()
+    }
+
+    /** Blocking confirmation for safe-mode: shows a dialog on the UI
+     *  thread and waits (background loop thread) for the user's tap. */
+    private fun confirmActionDialog(line: String): Boolean {
+        val latch = CountDownLatch(1)
+        val result = AtomicBoolean(false)
+        runOnUiThread {
+            runCatching {
+                AlertDialog.Builder(this)
+                    .setTitle("Ye action karun?")
+                    .setMessage("$line\n\nApprove = haan chalao. Deny = skip karo.")
+                    .setPositiveButton("Approve") { _, _ ->
+                        result.set(true)
+                        latch.countDown()
+                    }
+                    .setNegativeButton("Deny") { _, _ ->
+                        result.set(false)
+                        latch.countDown()
+                    }
+                    .setOnCancelListener {
+                        result.set(false)
+                        latch.countDown()
+                    }
+                    .show()
+            }.onFailure {
+                result.set(false)
+                latch.countDown()
+            }
+        }
+        val finished = latch.await(90, java.util.concurrent.TimeUnit.SECONDS)
+        return finished && result.get()
+    }
+
+    private fun toggleKeyVisibility(show: Boolean) {
+        runCatching {
+            if (!::providerKey.isInitialized) return
+            val sel = providerKey.selectionEnd
+            providerKey.inputType = if (show) {
+                InputType.TYPE_CLASS_TEXT
+            } else {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            providerKey.setSelection(sel.coerceAtMost(providerKey.text?.length ?: 0))
+        }
+    }
+
+    private fun applyBehaviourPrefs() {
+        val ms = prefs.getInt("max_steps", 30)
+        val settle = prefs.getInt("settle_ms", 900).toLong()
+        brain?.let {
+            it.maxSteps = ms
+            it.settleMs = settle
+        }
+    }
+
+    private fun onBrainFinished(status: String) {
+        runningLocal = false
+        synchronized(chatLock) {
+            chats.firstOrNull { it.id == currentChatId }?.status = status
+        }
+        saveChats()
+        runOnUiThread {
+            runCatching {
+                if (::liveTimer.isInitialized) liveTimer.text = ""
+                if (::liveStepText.isInitialized) liveStepText.text = ""
+                if (::listeningText.isInitialized) listeningText.visibility = View.GONE
+            }
+            stopOrb()
+            updateAgentUi()
+            refreshHistory()
+            refreshStatusDots()
+        }
+    }
+
+    private fun startOrb() {
+        runCatching {
+            if (!::homeOrb.isInitialized || orbAnimator != null) return
+            orbAnimator = ObjectAnimator.ofFloat(homeOrb, "alpha", 1f, 0.6f).apply {
+                duration = 700
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                start()
+            }
+        }
+    }
+
+    private fun stopOrb() {
+        runCatching {
+            orbAnimator?.cancel()
+            orbAnimator = null
+            if (::homeOrb.isInitialized) homeOrb.alpha = 1f
+        }
+    }
+
+    private fun refreshPreview() {
+        runCatching {
+            if (!::livePreview.isInitialized) return
+            val bytes = ScreenCaptureService.instance?.lastJpeg ?: return
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return
+            val old = lastPreviewBmp
+            livePreview.setImageBitmap(bmp)
+            lastPreviewBmp = bmp
+            old?.recycle()
         }
     }
 
@@ -903,10 +1431,22 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
         }
         val model = resolveModel(def)
         val base = resolveBaseUrl(def)
+        applyBehaviourPrefs()
+        synchronized(chatLock) { ensureChat().status = "running" }
+        saveChats()
         runningLocal = true
+        loopStartedAt = System.currentTimeMillis()
+        lastStepText = "Shuru ho raha hai…"
+        tickerCount = 0
+        if (!tickerActive) {
+            tickerActive = true
+            uiHandler.post(ticker)
+        }
+        startOrb()
+        updateAgentUi()
         log("Screenshot ${def.label} ko bhej raha hoon ($model) - password/bank app khula hai to pehle band karo")
         log("Task (${def.label} / $model): $task")
-        loop.runAsync(aiProvider(def.id), key, base, model, task)
+        loop.runAsync(aiProvider(def.id), key, base, model, task, mode = effectiveExecMode())
         showPanel("chat")
     }
 
@@ -936,6 +1476,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                 toast("Task chal raha hai — pehle Stop dabao")
                 return
             }
+            requestPermissions()
             recognizeOnce { text -> if (text.isNotEmpty()) sendTask(text, spoken = true) }
             return
         }
@@ -971,6 +1512,10 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
 
     private fun recognizeOnce(onText: (String) -> Unit) {
         toast("Boliye…")
+        runCatching {
+            listeningText.visibility = View.VISIBLE
+            listeningText.text = "🎤 Sun raha hoon… bolo"
+        }
         val locale = when (speechLocale.selectedItemPosition) {
             1 -> Locale.US
             else -> Locale("hi", "IN")
@@ -979,18 +1524,21 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
             log("speech fallback: no recognizer on this device")
             return
         }
+        try {
         speech?.destroy()
         speech = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim()
+                    runCatching { listeningText.visibility = View.GONE }
                     if (!text.isNullOrEmpty()) onText(text)
                     else log("kuch sunai nahi diya - dobara try karo")
                 }
 
                 override fun onError(error: Int) {
-                    log("speech fallback failed ($error)")
+                    runCatching { listeningText.visibility = View.GONE }
+                    log("speech fallback failed ($error) - mic permission Settings se do aur dobara try karo")
                 }
 
                 override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -998,7 +1546,17 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = Unit
-                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val t = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                    runCatching {
+                        if (!t.isNullOrBlank()) {
+                            listeningText.visibility = View.VISIBLE
+                            listeningText.text = "🎤 $t…"
+                        }
+                    }
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
             startListening(
@@ -1008,8 +1566,12 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                     )
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
+                    putExtra(SpeechRecognizer.EXTRA_PARTIAL_RESULTS, true)
                 },
             )
+        } } catch (e: Exception) {
+            log("Mic shuru nahi hua: ${e.message ?: e.javaClass.simpleName} — microphone permission Settings se do, phir Bolo dabao")
+            runCatching { listeningText.visibility = View.GONE }
         }
     }
 
@@ -1091,8 +1653,12 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (runningLocal) {
-            brain?.stop()
+            stopAll()
             toast("Task roka gaya")
+            return
+        }
+        if (currentPanel == "settings" || currentPanel == "history" || currentPanel == "modes") {
+            showPanel("home")
             return
         }
         val now = android.os.SystemClock.elapsedRealtime()
