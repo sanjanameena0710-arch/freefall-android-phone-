@@ -560,7 +560,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                 onFinished = { status -> onBrainFinished(status) },
                 onStep = { step, line -> lastStepText = "Step $step: $line" },
                 confirmAction = { line ->
-                    if (confirmEachCheck.isInitialized && confirmEachCheck.isChecked) {
+                    if (::confirmEachCheck.isInitialized && confirmEachCheck.isChecked) {
                         confirmActionDialog(line)
                     } else {
                         true
@@ -1566,7 +1566,7 @@ class MainActivity : ComponentActivity(), SessionManager.Listener,
                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                     )
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
-                    putExtra(SpeechRecognizer.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 },
             )
         } } catch (e: Exception) {
