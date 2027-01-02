@@ -145,3 +145,17 @@ as Drive-equivalent because Android has a single screen.
   fed back into the prompt each step and shown in a Settings card with
   add/clear controls. Self-improvement loop: finished tasks, successful
   app opens and mid-task corrections all write memory automatically.
+
+## v0.5.1 fixes (device feedback: "Kya ye screen ko nahi dekh sakta?")
+- Screenshots showed the AI tapping blindly for many steps on a black
+  screen ("Screen poori kaali hai...") after the phone slept / capture
+  died mid-task (Capture OFF chip). Root cause: awaitFreshFrame falls
+  back to a stale frame, and nothing checked frame freshness/blackness
+  before sending it to the model.
+- BrainLoop now guards every step: stale timestamp (>7s), dead capture
+  service, or a >=98% black frame triggers wait-and-retry (user gets a
+  chat bubble to wake the phone); still bad after ~12s finishes with
+  outcome screen_black/capture_off and a clear Hinglish instruction
+  instead of blind taps.
+- ScreenCaptureService holds a PARTIAL_WAKE_LOCK (30 min timeout)
+  while capturing so the CPU/display pipeline stays alive during tasks.
