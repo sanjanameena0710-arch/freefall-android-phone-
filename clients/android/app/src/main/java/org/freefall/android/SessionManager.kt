@@ -47,6 +47,11 @@ object SessionManager {
     }
 
     private var mediaSeq = 0
+
+    /** Bumped on every connect/disconnect so late callbacks from a
+     *  socket we closed ourselves stay silent instead of logging a
+     *  fake "disconnected" line. */
+    private var connGeneration = 0
     private var lastFrameW = 0
     private var lastFrameH = 0
 
@@ -62,29 +67,48 @@ object SessionManager {
     // ---- connect -------------------------------------------------------------
 
     fun connect(url: String) {
-        disconnect("reconnecting")
+        // Silent teardown of any previous socket. (Calling disconnect()
+        // here used to fire a "disconnected: reconnecting" log on every
+        // first Connect tap, looking like a failure.)
+        connGeneration++
+        overlay?.detach()
+        connection?.close()
+        connection = null
+        session = null
         clock.restart()
         mediaSeq = 0
+        val gen = connGeneration
         connection = BrainConnection(
             onEnvelope = { env -> handleEnvelope(env) },
             onBinary = { bytes -> handleBinary(bytes) },
             onOpen = {
-                listener?.onLog("socket open, creating session ($mode)")
-                sendSessionCreate()
+                if (gen == connGeneration) {
+                    listener?.onLog("socket open, creating session ($mode)")
+                    sendSessionCreate()
+                }
             },
             onClosed = { reason ->
-                session = null
-                listener?.onDisconnected(reason)
+                // Only the current connection may report; a late callback
+                // from a socket we closed ourselves stays silent.
+                if (gen == connGeneration) {
+                    session = null
+                    connection = null
+                    listener?.onDisconnected(reason)
+                }
             },
         ).also { it.connect(url) }
     }
 
     fun disconnect(reason: String = "user disconnect") {
+        val hadConnection = connection != null || session != null
+        connGeneration++
         overlay?.detach()
         connection?.close()
         connection = null
         session = null
-        listener?.onDisconnected(reason)
+        // Notify only when something was actually connected — silent
+        // no-op disconnects were spamming "disconnected: ..." lines.
+        if (hadConnection) listener?.onDisconnected(reason)
     }
 
     val isConnected: Boolean get() = session != null

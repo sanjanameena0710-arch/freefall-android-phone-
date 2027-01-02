@@ -4,7 +4,7 @@
     <string name="a11y_label">Freefall accessibility</string>
     <string name="ime_label">Freefall keyboard</string>
 
-    <string name="version_label">Freefall v0.4.0</string>
+    <string name="version_label">Freefall v0.4.1</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_history">Chats</string>
     <string name="nav_new_chat">+ New chat</string>
@@ -62,7 +62,7 @@
     <string name="show_key">Key dikhao</string>
     <string name="history_search_hint">History me dhundo… (task ke shabdon se)</string>
     <string name="live_idle">Live: abhi koi task nahi chal raha</string>
-    <string name="status_idle">Not connected.</string>
+    <string name="status_idle">Ready hai. Local mode me yahi normal hai — brain-server sirf Advanced mode me lagta hai.</string>
     <string name="mode">Mode</string>
     <string name="task_hint">Type a task</string>
     <string name="gemini_key_hint">Gemini API key (free wali)</string>

@@ -350,15 +350,21 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/pauseButton"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_button_neutral"
-                android:paddingLeft="12dp"
-                android:paddingRight="12dp"
                 android:paddingTop="8dp"
                 android:paddingBottom="8dp"
                 android:text="Pause"
@@ -366,31 +372,29 @@
                 android:textColor="#FDE68A" />
 
             <Button
-                android:id="@+id/newChatButton"
-                android:layout_width="wrap_content"
+                android:id="@+id/stopButton"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_button_neutral"
-                android:paddingLeft="12dp"
-                android:paddingRight="12dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp"
-                android:text="@string/nav_new_chat"
-                android:textAllCaps="false"
-                android:textColor="#F8FAFC" />
-
-            <Button
-                android:id="@+id/stopButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_button_neutral"
-                android:paddingLeft="12dp"
-                android:paddingRight="12dp"
                 android:paddingTop="8dp"
                 android:paddingBottom="8dp"
                 android:text="@string/stop_escape"
                 android:textAllCaps="false"
                 android:textColor="#FCA5A5" />
+
+            <Button
+                android:id="@+id/newChatButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_button_neutral"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:text="@string/nav_new_chat"
+                android:textAllCaps="false"
+                android:textColor="#F8FAFC" />
         </LinearLayout>
 
         <LinearLayout
@@ -842,12 +846,18 @@
                     android:textColor="#F8FAFC" />
 
                 <LinearLayout
+                    android:id="@+id/advancedFields"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                <LinearLayout
                     android:id="@+id/brainRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:orientation="horizontal"
-                    android:visibility="gone">
+                    android:orientation="horizontal">
 
                     <EditText
                         android:id="@+id/brainUrl"
@@ -891,6 +901,8 @@
                     android:text="@string/connect"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFF" />
+
+                </LinearLayout>
             </LinearLayout>
 
             <TextView
